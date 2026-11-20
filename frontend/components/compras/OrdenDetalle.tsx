@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import Link from 'next/link'
 import { CheckCircle2, Download, FileSearch, FileText, History, PackageCheck, Pencil, RotateCcw, Send, Trash2, XCircle } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -12,6 +13,7 @@ import { RecepcionLineas } from '@/components/compras/RecepcionLineas'
 import { SiigoStatusBadge } from '@/components/compras/SiigoStatusBadge'
 import { derivarEstadoSiigo } from '@/lib/supabase/orden-compra-siigo-status'
 import {
+  actualizarFechaCierreOrden,
   actualizarFechaVencimientoOrden,
   actualizarObservacionesEntrega,
   fetchAuditoriaOrden,
@@ -37,6 +39,8 @@ interface OrdenDetalleProps {
   /** Compras y supervisor pueden modificar la orden; el resto solo la ve. */
   puedeGestionar: boolean
   puedeFirmar: boolean
+  /** Supervisor, comercial, compras y auditoría pueden abrir el desempeño del proveedor. */
+  puedeVerProveedores?: boolean
   enviandoSiigo: boolean
   onRecargar: () => void
   onEditar: () => void
@@ -54,6 +58,7 @@ export function OrdenDetalle({
   orden,
   puedeGestionar,
   puedeFirmar,
+  puedeVerProveedores = false,
   enviandoSiigo,
   onRecargar,
   onEditar,
@@ -107,6 +112,8 @@ export function OrdenDetalle({
   // Fecha de entrega esperada y nota de entregas: se editan aquí mismo.
   const [fecha, setFecha] = useState(orden.fecha_vencimiento ?? '')
   const [guardandoFecha, setGuardandoFecha] = useState(false)
+  const [cierre, setCierre] = useState(orden.fecha_cierre ?? '')
+  const [guardandoCierre, setGuardandoCierre] = useState(false)
   const [editandoTexto, setEditandoTexto] = useState(false)
   const [texto, setTexto] = useState(orden.observaciones_entrega ?? '')
 
@@ -122,6 +129,21 @@ export function OrdenDetalle({
       }
     } finally {
       setGuardandoFecha(false)
+    }
+  }
+
+  async function guardarCierre() {
+    setGuardandoCierre(true)
+    try {
+      const res = await actualizarFechaCierreOrden(orden.id, cierre || null)
+      if (res.ok) {
+        toast.success(cierre ? 'Fecha de cierre guardada.' : 'Fecha de cierre quitada.')
+        onRecargar()
+      } else {
+        toast.error(res.error)
+      }
+    } finally {
+      setGuardandoCierre(false)
     }
   }
 
@@ -174,6 +196,14 @@ export function OrdenDetalle({
             <dd>
               {proveedor ?? '—'}
               {nit && <span className="ml-1 font-mono text-xs text-muted-foreground">NIT {nit}</span>}
+              {puedeVerProveedores && nit && (
+                <Link
+                  href={`/proveedores/nit/${encodeURIComponent(nit)}?orden=${orden.id}`}
+                  className="ml-2 text-xs text-primary underline-offset-4 hover:underline"
+                >
+                  Ver desempeño
+                </Link>
+              )}
             </dd>
             {orden.numero_oc && (
               <>
@@ -222,6 +252,35 @@ export function OrdenDetalle({
               </div>
             ) : (
               <p>{formatearFecha(orden.fecha_vencimiento)}</p>
+            )}
+          </div>
+
+          {/* Fecha de cierre: se escribe o se elige; compras y supervisor pueden cambiarla siempre */}
+          <div className="space-y-1">
+            <label className="text-xs font-medium text-muted-foreground" htmlFor={`cierre-${orden.id}`}>
+              Fecha de cierre
+            </label>
+            {puedeGestionar ? (
+              <div className="flex gap-1">
+                <Input
+                  id={`cierre-${orden.id}`}
+                  type="date"
+                  value={cierre}
+                  onChange={(e) => setCierre(e.target.value)}
+                  className="h-8 max-w-[11rem]"
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-8"
+                  disabled={guardandoCierre || cierre === (orden.fecha_cierre ?? '')}
+                  onClick={guardarCierre}
+                >
+                  {guardandoCierre ? '…' : 'Guardar'}
+                </Button>
+              </div>
+            ) : (
+              <p>{formatearFecha(orden.fecha_cierre)}</p>
             )}
           </div>
 

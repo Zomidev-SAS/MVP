@@ -125,7 +125,7 @@ function textoEntrega(orden: OrdenCompra): { texto: string; clase: string } {
   return { texto: formatearVencimiento(orden.fecha_vencimiento), clase: '' }
 }
 
-const COLUMNAS = 7
+const COLUMNAS = 8
 
 // Franja de color a la izquierda de cada orden: amarillo en proceso, rojo finalizado.
 const BORDE_ESTADO: Record<EstadoOrdenCompra, string> = {
@@ -146,9 +146,16 @@ interface ComprasTableProps {
   puedeGestionarSiigo: boolean
   /** El administrador (supervisor) puede firmar las OC cargadas desde Siigo. */
   puedeFirmar: boolean
+  /** Muestra el enlace al desempeño del proveedor en el detalle de cada orden. */
+  puedeVerProveedores?: boolean
 }
 
-export function ComprasTable({ productoInicial, puedeGestionarSiigo, puedeFirmar }: ComprasTableProps) {
+export function ComprasTable({
+  productoInicial,
+  puedeGestionarSiigo,
+  puedeFirmar,
+  puedeVerProveedores = false,
+}: ComprasTableProps) {
   const [ordenes, setOrdenes] = useState<OrdenCompra[]>([])
   const [loading, setLoading] = useState(true)
   const [busqueda, setBusqueda] = useState('')
@@ -455,6 +462,9 @@ export function ComprasTable({ productoInicial, puedeGestionarSiigo, puedeFirmar
               <span className={textoEntrega(orden).clase}>{textoEntrega(orden).texto}</span>
             </div>
           </TableCell>
+          <TableCell className="hidden md:table-cell text-sm">
+            {orden.fecha_cierre ? formatearVencimiento(orden.fecha_cierre) : <span className="text-muted-foreground">—</span>}
+          </TableCell>
           <TableCell className="hidden lg:table-cell text-xs">
             {orden.documento_path ? (
               orden.firmada_at ? (
@@ -476,6 +486,7 @@ export function ComprasTable({ productoInicial, puedeGestionarSiigo, puedeFirmar
                 orden={orden}
                 puedeGestionar={puedeGestionarSiigo}
                 puedeFirmar={puedeFirmar}
+                puedeVerProveedores={puedeVerProveedores}
                 enviandoSiigo={enviandoSiigoId === orden.id}
                 onRecargar={recargar}
                 onEditar={() => abrirEditar(orden)}
@@ -502,6 +513,7 @@ export function ComprasTable({ productoInicial, puedeGestionarSiigo, puedeFirmar
       <TableHead className="hidden md:table-cell">Avance</TableHead>
       <TableHead className="hidden lg:table-cell">Siigo</TableHead>
       <TableHead className="hidden md:table-cell">Entrega</TableHead>
+      <TableHead className="hidden md:table-cell">Cierre</TableHead>
       <TableHead className="hidden lg:table-cell">Firma</TableHead>
     </TableRow>
   )
