@@ -10,6 +10,7 @@ import {
   registrarRecepcionItem,
 } from '@/lib/supabase/ordenes-compra-actions'
 import { CampoSugerencias } from '@/components/compras/CampoSugerencias'
+import { criterioMuestreo } from '@/lib/compras/muestreo'
 import {
   resumenRecepcion,
   type OrdenCompra,
@@ -43,6 +44,9 @@ interface RecepcionLineaProps {
 
 function RecepcionLinea({ orden, item, mostrarCodigo, puedeAsignarCodigo, onActualizado }: RecepcionLineaProps) {
   const [llegaron, setLlegaron] = useState('')
+  const [rechazadas, setRechazadas] = useState('')
+  const [factura, setFactura] = useState('')
+  const [observacion, setObservacion] = useState('')
   const [guardando, setGuardando] = useState(false)
   const [asignando, setAsignando] = useState(false)
   const [busquedaCodigo, setBusquedaCodigo] = useState('')
@@ -69,12 +73,27 @@ function RecepcionLinea({ orden, item, mostrarCodigo, puedeAsignarCodigo, onActu
       toast.error('Indica cuántas unidades llegaron.')
       return
     }
+    const r = rechazadas.trim() ? Number(rechazadas) : 0
+    if (!Number.isFinite(r) || r < 0 || r > n) {
+      toast.error('Las rechazadas no pueden ser más que las que llegaron.')
+      return
+    }
+    if (r > 0 && !observacion.trim()) {
+      toast.error('Escribe por qué se rechazan (causa de la devolución).')
+      return
+    }
     setGuardando(true)
     try {
-      const res = await registrarRecepcionItem(orden.id, item.id, n)
+      const res = await registrarRecepcionItem(orden.id, item.id, n, {
+        rechazadas: r,
+        numeroFactura: factura,
+        observacion,
+      })
       if (res.ok) {
-        toast.success('Recepción registrada.')
+        toast.success(r > 0 ? `Recepción registrada: ${n - r} aceptadas y ${r} rechazadas.` : 'Recepción registrada.')
         setLlegaron('')
+        setRechazadas('')
+        setObservacion('')
         onActualizado()
       } else {
         toast.error(res.error)
@@ -83,6 +102,8 @@ function RecepcionLinea({ orden, item, mostrarCodigo, puedeAsignarCodigo, onActu
       setGuardando(false)
     }
   }
+
+  const muestreo = criterioMuestreo(item.descripcion ?? item.nombre_producto)
 
   return (
     <div className="space-y-1 rounded-md border bg-muted/30 p-2 text-xs">
@@ -139,19 +160,49 @@ function RecepcionLinea({ orden, item, mostrarCodigo, puedeAsignarCodigo, onActu
         <p className="text-foreground">Nota: {item.observaciones.trim()}</p>
       )}
       {editable && (
-        <div className="flex items-center gap-1 pt-1">
-          <Input
-            type="number"
-            min={0}
-            step="any"
-            value={llegaron}
-            onChange={(e) => setLlegaron(e.target.value)}
-            placeholder="Llegaron…"
-            className="h-7 w-24 text-xs"
-          />
-          <Button type="button" size="sm" className="h-7 px-2 text-xs" disabled={guardando} onClick={registrar}>
-            {guardando ? '…' : 'Registrar'}
-          </Button>
+        <div className="space-y-1 pt-1">
+          {muestreo && <p className="text-muted-foreground">Verificar: {muestreo}</p>}
+          <div className="flex flex-wrap items-center gap-1">
+            <Input
+              type="number"
+              min={0}
+              step="any"
+              value={llegaron}
+              onChange={(e) => setLlegaron(e.target.value)}
+              placeholder="Llegaron…"
+              aria-label="Unidades que llegaron"
+              className="h-7 w-24 text-xs"
+            />
+            <Input
+              type="number"
+              min={0}
+              step="any"
+              value={rechazadas}
+              onChange={(e) => setRechazadas(e.target.value)}
+              placeholder="Rechazadas"
+              aria-label="Unidades rechazadas en la verificación"
+              className="h-7 w-24 text-xs"
+            />
+            <Input
+              value={factura}
+              onChange={(e) => setFactura(e.target.value)}
+              placeholder="N° factura"
+              aria-label="Número de factura o remisión"
+              className="h-7 w-28 text-xs"
+            />
+            <Button type="button" size="sm" className="h-7 px-2 text-xs" disabled={guardando} onClick={registrar}>
+              {guardando ? '…' : 'Registrar'}
+            </Button>
+          </div>
+          {(Number(rechazadas) > 0 || observacion) && (
+            <Input
+              value={observacion}
+              onChange={(e) => setObservacion(e.target.value)}
+              placeholder="Causa del rechazo (diferencia, deterioro, especificaciones…)"
+              aria-label="Observación de la verificación"
+              className="h-7 text-xs"
+            />
+          )}
         </div>
       )}
     </div>

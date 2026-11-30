@@ -17,6 +17,8 @@ import {
   actualizarFechaVencimientoOrden,
   actualizarObservacionesEntrega,
   fetchAuditoriaOrden,
+  fetchVerificacionesOrden,
+  type VerificacionRegistrada,
 } from '@/lib/supabase/ordenes-compra-actions'
 import { releerLineasDocumento } from '@/lib/supabase/ordenes-compra-documento-actions'
 import {
@@ -79,6 +81,7 @@ export function OrdenDetalle({
   const [motivoReapertura, setMotivoReapertura] = useState('')
   const [releyendo, setReleyendo] = useState(false)
   const [historial, setHistorial] = useState<AuditoriaOrdenCompra[]>([])
+  const [verificaciones, setVerificaciones] = useState<VerificacionRegistrada[]>([])
 
   useEffect(() => {
     let vigente = true
@@ -87,10 +90,41 @@ export function OrdenDetalle({
         if (vigente) setHistorial(filas)
       })
       .catch((error) => console.error('Failed to load OC history:', error))
+    fetchVerificacionesOrden(orden.id)
+      .then((filas) => {
+        if (vigente) setVerificaciones(filas)
+      })
+      .catch((error) => console.error('Failed to load OC verifications:', error))
     return () => {
       vigente = false
     }
   }, [orden.id, orden.updated_at])
+
+  function descargarVerificacion() {
+    const celda = (v: string | number | null) => `"${String(v ?? '').replace(/"/g, '""')}"`
+    const filas = [
+      ['Fecha', 'Proveedor', 'N° OC', 'N° factura', 'Código', 'Producto', 'Cantidad aceptada', 'Cantidad rechazada', 'Observación', 'Verificó'],
+      ...verificaciones.map((v) => [
+        new Date(v.fecha).toLocaleDateString('es-CO', { timeZone: 'America/Bogota' }),
+        orden.items[0]?.proveedor_nombre ?? orden.proveedor_nombre ?? '',
+        orden.numero_oc ?? `OC ${orden.id}`,
+        v.numero_factura,
+        v.codigo_producto,
+        v.descripcion,
+        v.aceptadas,
+        v.rechazadas,
+        v.observacion,
+        v.verifico,
+      ]),
+    ]
+    const csv = '\ufeff' + filas.map((f) => f.map(celda).join(';')).join('\r\n')
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `verificacion-${orden.numero_oc ?? orden.id}.csv`
+    a.click()
+    URL.revokeObjectURL(url)
+  }
 
   async function releerDocumento() {
     setReleyendo(true)
@@ -373,6 +407,50 @@ export function OrdenDetalle({
         <p className="text-xs text-muted-foreground">
           Esta orden está cerrada: puedes modificarla y cada cambio queda registrado con tu nombre y la hora.
         </p>
+      )}
+
+      {verificaciones.length > 0 && (
+        <section className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold">Verificación al recibir</h3>
+            <Button type="button" size="sm" variant="ghost" className="h-7 text-xs" onClick={descargarVerificacion}>
+              <Download className="mr-1 h-3.5 w-3.5" />
+              Registro (CSV)
+            </Button>
+          </div>
+          <div className="overflow-x-auto rounded-md border">
+            <table className="w-full text-xs">
+              <thead className="bg-muted/50 text-left text-muted-foreground">
+                <tr>
+                  <th className="px-2 py-1.5 font-medium">Fecha</th>
+                  <th className="px-2 py-1.5 font-medium">Producto</th>
+                  <th className="px-2 py-1.5 text-right font-medium">Aceptadas</th>
+                  <th className="px-2 py-1.5 text-right font-medium">Rechazadas</th>
+                  <th className="px-2 py-1.5 font-medium">Factura</th>
+                  <th className="px-2 py-1.5 font-medium">Verificó</th>
+                  <th className="px-2 py-1.5 font-medium">Observación</th>
+                </tr>
+              </thead>
+              <tbody>
+                {verificaciones.map((v) => (
+                  <tr key={v.id} className="border-t">
+                    <td className="whitespace-nowrap px-2 py-1.5">
+                      {new Date(v.fecha).toLocaleDateString('es-CO', { day: 'numeric', month: 'short', timeZone: 'America/Bogota' })}
+                    </td>
+                    <td className="px-2 py-1.5">{v.descripcion ?? v.codigo_producto}</td>
+                    <td className="px-2 py-1.5 text-right tabular-nums">{v.aceptadas.toLocaleString('es-CO')}</td>
+                    <td className={`px-2 py-1.5 text-right tabular-nums ${v.rechazadas > 0 ? 'font-semibold text-destructive' : ''}`}>
+                      {v.rechazadas.toLocaleString('es-CO')}
+                    </td>
+                    <td className="px-2 py-1.5">{v.numero_factura ?? '—'}</td>
+                    <td className="px-2 py-1.5">{v.verifico ?? '—'}</td>
+                    <td className="px-2 py-1.5">{v.observacion ?? ''}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
       )}
 
       {historial.length > 0 && (
