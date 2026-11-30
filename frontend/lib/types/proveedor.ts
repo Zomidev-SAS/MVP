@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { ClaveDocumento, TipoPersona, TipoProveedor } from '@/lib/proveedores/registro'
 
 /** Código que devuelven las acciones cuando la tabla o columna todavía no existe en Supabase. */
 export const MIGRACION_PENDIENTE = 'migracion_pendiente'
@@ -18,6 +19,17 @@ export interface Proveedor {
   origen: OrigenProveedor
   created_at: string
   updated_at: string
+  /** Registro FACP-01 y clasificación (migración 084; antes no vienen). */
+  tipo?: TipoProveedor | null
+  tipo_persona?: TipoPersona | null
+  ciudad?: string | null
+  representante_legal?: string | null
+  producto_servicio?: string | null
+  /** Fecha (AAAA-MM-DD) de cada documento entregado. */
+  documentos?: Partial<Record<ClaveDocumento, string>> | null
+  antecedentes_revisados_at?: string | null
+  /** true: sin antecedentes fiscales; false: con antecedentes (proveedor rechazado). */
+  antecedentes_ok?: boolean | null
 }
 
 export interface UltimaReevaluacion {
@@ -53,6 +65,18 @@ export const guardarProveedorSchema = z.object({
   telefono: z.string().trim(),
   contacto: z.string().trim(),
   notas: z.string().trim(),
+  tipo: z.enum(['', 'A', 'B', 'C']),
+  tipo_persona: z.enum(['', 'natural', 'juridica']),
+  ciudad: z.string().trim(),
+  representante_legal: z.string().trim(),
+  producto_servicio: z.string().trim(),
+  doc_rut: z.string().trim().refine((v) => v === '' || /^\d{4}-\d{2}-\d{2}$/.test(v), 'Fecha inválida'),
+  doc_camara: z.string().trim().refine((v) => v === '' || /^\d{4}-\d{2}-\d{2}$/.test(v), 'Fecha inválida'),
+  doc_bancaria: z.string().trim().refine((v) => v === '' || /^\d{4}-\d{2}-\d{2}$/.test(v), 'Fecha inválida'),
+  doc_cedula: z.string().trim().refine((v) => v === '' || /^\d{4}-\d{2}-\d{2}$/.test(v), 'Fecha inválida'),
+  /** '' sin revisar; 'sin' sin antecedentes; 'con' con antecedentes fiscales (rechazado). */
+  antecedentes: z.enum(['', 'sin', 'con']),
+  antecedentes_fecha: z.string().trim().refine((v) => v === '' || /^\d{4}-\d{2}-\d{2}$/.test(v), 'Fecha inválida'),
 })
 
 export type GuardarProveedorInput = z.infer<typeof guardarProveedorSchema>

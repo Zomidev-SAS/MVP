@@ -23,8 +23,10 @@ import {
   type UltimaReevaluacion,
 } from '@/lib/types/proveedor'
 
-const COLUMNAS_PROVEEDOR =
+const COLUMNAS_PROVEEDOR_BASE =
   'id, nit, nit_normalizado, nombre, email, telefono, contacto, notas, activo, origen, created_at, updated_at'
+// Registro FACP-01 y clasificación A/B/C (migración 084).
+const COLUMNAS_PROVEEDOR = `${COLUMNAS_PROVEEDOR_BASE}, tipo, tipo_persona, ciudad, representante_legal, producto_servicio, documentos, antecedentes_revisados_at, antecedentes_ok`
 
 const MENSAJE_MIGRACION = 'Falta aplicar la migración 080 en Supabase.'
 const TAMANO_LOTE = 200
@@ -33,6 +35,34 @@ const MAX_FILAS_IMPORTACION = 2000
 function vacioANull(valor: string): string | null {
   const limpio = valor.trim()
   return limpio === '' ? null : limpio
+}
+
+/** Tipo, ciudad y producto que traiga el CSV; vacíos no se envían (no pisan lo guardado). */
+function extrasImportacion(f: GuardarProveedorInput): Record<string, string> {
+  const extras: Record<string, string> = {}
+  if (f.tipo) extras.tipo = f.tipo
+  if (f.ciudad.trim()) extras.ciudad = f.ciudad.trim()
+  if (f.producto_servicio.trim()) extras.producto_servicio = f.producto_servicio.trim()
+  return extras
+}
+
+/** Campos del registro FACP-01 y la clasificación, listos para guardar (migración 084). */
+function camposRegistro(datos: GuardarProveedorInput) {
+  const documentos: Record<string, string> = {}
+  if (datos.doc_rut) documentos.rut = datos.doc_rut
+  if (datos.doc_camara) documentos.camara = datos.doc_camara
+  if (datos.doc_bancaria) documentos.bancaria = datos.doc_bancaria
+  if (datos.doc_cedula) documentos.cedula = datos.doc_cedula
+  return {
+    tipo: datos.tipo || null,
+    tipo_persona: datos.tipo_persona || null,
+    ciudad: vacioANull(datos.ciudad),
+    representante_legal: vacioANull(datos.representante_legal),
+    producto_servicio: vacioANull(datos.producto_servicio),
+    documentos,
+    antecedentes_ok: datos.antecedentes === '' ? null : datos.antecedentes === 'sin',
+    antecedentes_revisados_at: datos.antecedentes === '' ? null : datos.antecedentes_fecha || null,
+  }
 }
 
 export async function fetchProveedores(): Promise<ProveedoresListado> {
@@ -44,10 +74,16 @@ export async function fetchProveedores(): Promise<ProveedoresListado> {
   if (!auth.ok) return { filas: [], error: auth.error }
 
   const supabase = await createClient()
-  const { data, error } = await supabase
+  let { data, error } = (await supabase
     .from('proveedores')
     .select(COLUMNAS_PROVEEDOR)
-    .order('nombre', { ascending: true })
+    .order('nombre', { ascending: true })) as { data: unknown[] | null; error: { code?: string } | null }
+  if (error?.code === '42703') {
+    ;({ data, error } = (await supabase
+      .from('proveedores')
+      .select(COLUMNAS_PROVEEDOR_BASE)
+      .order('nombre', { ascending: true })) as { data: unknown[] | null; error: { code?: string } | null })
+  }
 
   if (error) {
     if (esMigracionPendiente(error)) return { filas: [], error: MIGRACION_PENDIENTE }
@@ -114,11 +150,18 @@ export async function fetchProveedorById(id: number): Promise<Proveedor | null> 
   if (!auth.ok) return null
 
   const supabase = await createClient()
-  const { data, error } = await supabase
+  let { data, error } = (await supabase
     .from('proveedores')
     .select(COLUMNAS_PROVEEDOR)
     .eq('id', id)
-    .maybeSingle()
+    .maybeSingle()) as { data: unknown; error: { code?: string } | null }
+  if (error?.code === '42703') {
+    ;({ data, error } = (await supabase
+      .from('proveedores')
+      .select(COLUMNAS_PROVEEDOR_BASE)
+      .eq('id', id)
+      .maybeSingle()) as { data: unknown; error: { code?: string } | null })
+  }
 
   if (error) {
     if (!esMigracionPendiente(error)) console.error('Failed to load proveedor:', error)
@@ -153,6 +196,7 @@ export async function crearProveedor(input: GuardarProveedorInput): Promise<Prov
       contacto: vacioANull(parsed.data.contacto),
       notas: vacioANull(parsed.data.notas),
       origen: 'manual',
+      ...camposRegistro(parsed.data),
     })
     .select('id')
     .single()
@@ -196,6 +240,7 @@ export async function actualizarProveedor(
       telefono: vacioANull(parsed.data.telefono),
       contacto: vacioANull(parsed.data.contacto),
       notas: vacioANull(parsed.data.notas),
+      ...camposRegistro(parsed.data),
     })
     .eq('id', id)
     .select('id')
@@ -309,6 +354,7 @@ export async function importarProveedores(
           contacto: vacioANull(f.contacto),
           notas: vacioANull(f.notas),
           origen: 'importado',
+          ...extrasImportacion(f),
         }))
       )
       if (error) {
@@ -326,6 +372,7 @@ export async function importarProveedores(
         if (f.telefono.trim()) cambios.telefono = f.telefono.trim()
         if (f.contacto.trim()) cambios.contacto = f.contacto.trim()
         if (f.notas.trim()) cambios.notas = f.notas.trim()
+        Object.assign(cambios, extrasImportacion(f))
         return supabase
           .from('proveedores')
           .update(cambios)

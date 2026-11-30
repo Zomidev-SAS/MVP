@@ -12,13 +12,16 @@ export interface LecturaProveedores {
   errores: ErrorImportacion[]
 }
 
-const ALIAS_COLUMNAS: Record<keyof GuardarProveedorInput, string[]> = {
+const ALIAS_COLUMNAS: Partial<Record<keyof GuardarProveedorInput, string[]>> = {
   nit: ['nit', 'identificacion', 'documento', 'cedula', 'nitproveedor'],
   nombre: ['nombre', 'proveedor', 'razonsocial', 'nombreproveedor', 'nombrecompleto'],
   email: ['email', 'correo', 'correoelectronico', 'mail'],
   telefono: ['telefono', 'tel', 'celular', 'movil'],
   contacto: ['contacto', 'nombrecontacto', 'personacontacto'],
   notas: ['notas', 'nota', 'observaciones'],
+  tipo: ['tipo', 'tipoproveedor', 'clasificacion', 'categoria'],
+  ciudad: ['ciudad', 'municipio'],
+  producto_servicio: ['producto', 'productoservicio', 'servicio', 'bienservicio'],
 }
 
 /** Encabezado sin tildes, espacios ni signos: "Razón Social" -> "razonsocial". */
@@ -34,7 +37,12 @@ function columnaDe(
   encabezados: string[],
   campo: keyof GuardarProveedorInput
 ): string | undefined {
-  return encabezados.find((e) => ALIAS_COLUMNAS[campo].includes(claveEncabezado(e)))
+  return encabezados.find((e) => (ALIAS_COLUMNAS[campo] ?? []).includes(claveEncabezado(e)))
+}
+
+function tipoDesdeTexto(valor: string | undefined): '' | 'A' | 'B' | 'C' {
+  const letra = (valor ?? '').trim().toUpperCase().replace(/^TIPO\s*/, '').charAt(0)
+  return letra === 'A' || letra === 'B' || letra === 'C' ? letra : ''
 }
 
 /** Lee el CSV de proveedores (delimitador detectado solo: coma, punto y coma, tabulación). */
@@ -52,6 +60,9 @@ export function leerCsvProveedores(texto: string): LecturaProveedores {
     telefono: columnaDe(encabezados, 'telefono'),
     contacto: columnaDe(encabezados, 'contacto'),
     notas: columnaDe(encabezados, 'notas'),
+    tipo: columnaDe(encabezados, 'tipo'),
+    ciudad: columnaDe(encabezados, 'ciudad'),
+    producto_servicio: columnaDe(encabezados, 'producto_servicio'),
   }
 
   if (!columnas.nit || !columnas.nombre) {
@@ -80,6 +91,18 @@ export function leerCsvProveedores(texto: string): LecturaProveedores {
       telefono: columnas.telefono ? (registro[columnas.telefono] ?? '') : '',
       contacto: columnas.contacto ? (registro[columnas.contacto] ?? '') : '',
       notas: columnas.notas ? (registro[columnas.notas] ?? '') : '',
+      // "A", "Tipo A", "a - crítico"… se lee la letra; cualquier otra cosa queda sin clasificar.
+      tipo: tipoDesdeTexto(columnas.tipo ? registro[columnas.tipo] : ''),
+      tipo_persona: '' as const,
+      ciudad: columnas.ciudad ? (registro[columnas.ciudad] ?? '') : '',
+      representante_legal: '',
+      producto_servicio: columnas.producto_servicio ? (registro[columnas.producto_servicio] ?? '') : '',
+      doc_rut: '',
+      doc_camara: '',
+      doc_bancaria: '',
+      doc_cedula: '',
+      antecedentes: '' as const,
+      antecedentes_fecha: '',
     }
 
     const validado = guardarProveedorSchema.safeParse(candidato)
