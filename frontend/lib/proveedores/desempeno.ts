@@ -21,7 +21,8 @@ export interface ConfigDesempeno {
 }
 
 export const CONFIG_DESEMPENO_DEFAULT: ConfigDesempeno = {
-  umbral: 85,
+  // Bueno o mejor según el procedimiento (antes 85).
+  umbral: 79,
   pesos: { calidad: 25, devoluciones: 25, cantidad: 25, tiempo: 25 },
   penalizacionDia: 5,
   penalizacionDevolucion: 25,
