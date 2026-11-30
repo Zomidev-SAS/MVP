@@ -181,7 +181,7 @@ function RecepcionLinea({ orden, item, mostrarCodigo, puedeAsignarCodigo, onActu
               onChange={(e) => setRechazadas(e.target.value)}
               placeholder="Rechazadas"
               aria-label="Unidades rechazadas en la verificación"
-              className="h-7 w-24 text-xs"
+              className="h-7 w-28 text-xs"
             />
             <Input
               value={factura}
