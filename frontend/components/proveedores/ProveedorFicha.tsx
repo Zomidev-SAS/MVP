@@ -7,6 +7,7 @@ import type { ProveedorExportable } from '@/lib/export/proveedor-desempeno'
 import type { ConfigDesempeno } from '@/lib/proveedores/desempeno'
 import type { FilaHistorial } from '@/lib/proveedores/historial'
 import type { Reevaluacion } from '@/lib/types/proveedor-reevaluacion'
+import type { ConfigProcedimiento } from '@/lib/proveedores/procedimiento'
 
 interface ProveedorFichaProps {
   filas: FilaHistorial[]
@@ -17,6 +18,7 @@ interface ProveedorFichaProps {
   reevaluaciones: Reevaluacion[]
   errorReevaluaciones?: string
   ordenInicial: number | null
+  configProcedimiento: ConfigProcedimiento
 }
 
 export function ProveedorFicha({
@@ -28,6 +30,7 @@ export function ProveedorFicha({
   reevaluaciones,
   errorReevaluaciones,
   ordenInicial,
+  configProcedimiento,
 }: ProveedorFichaProps) {
   return (
     <Tabs defaultValue="historial" className="gap-4">
@@ -55,6 +58,7 @@ export function ProveedorFicha({
           proveedor={proveedor}
           reevaluaciones={reevaluaciones}
           error={errorReevaluaciones}
+          configProcedimiento={configProcedimiento}
         />
       </TabsContent>
     </Tabs>

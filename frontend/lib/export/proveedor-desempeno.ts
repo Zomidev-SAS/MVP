@@ -9,6 +9,8 @@ import { ETIQUETA_ESTADO_OC } from '@/lib/types/orden-compra'
 export interface ProveedorExportable {
   nombre: string
   nit: string
+  /** A, B o C (migración 084). */
+  tipo?: 'A' | 'B' | 'C' | null
 }
 
 const COLOR_MARCA: [number, number, number] = [196, 30, 46]
