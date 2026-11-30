@@ -1,13 +1,15 @@
 import { RoleGuard } from '@/components/shared/RoleGuard'
 import { AbrirModoPlantaButton } from '@/components/dashboard/AbrirModoPlantaButton'
 import { ComprasTable } from '@/components/compras/ComprasTable'
+import { RequisicionesPanel } from '@/components/compras/RequisicionesPanel'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { SiigoCatalogoDiferencias } from '@/components/compras/SiigoCatalogoDiferencias'
 import { ROUTE_PERMISSIONS } from '@/lib/permissions/roles'
 import { getCurrentProfile } from '@/lib/supabase/get-current-profile'
 import { fetchSiigoCatalogoEstado } from '@/lib/supabase/siigo-catalogo-actions'
 
 interface ComprasPageProps {
-  searchParams: Promise<{ producto?: string; nombre?: string }>
+  searchParams: Promise<{ producto?: string; nombre?: string; vista?: string }>
 }
 
 export default function ComprasPage({ searchParams }: ComprasPageProps) {
@@ -49,13 +51,28 @@ async function ComprasContent({ searchParams }: ComprasPageProps) {
         </div>
         {puedeGestionarSiigo && <AbrirModoPlantaButton tipo="compras" />}
       </div>
-      <ComprasTable
-        productoInicial={productoInicial}
-        puedeGestionarSiigo={puedeGestionarSiigo}
-        puedeFirmar={puedeFirmar}
-        puedeVerProveedores={puedeVerProveedores}
-      />
-      {catalogoSiigo && <SiigoCatalogoDiferencias estado={catalogoSiigo} />}
+      <Tabs defaultValue={params.vista === 'requisiciones' ? 'requisiciones' : 'ordenes'} className="gap-4">
+        <TabsList variant="line">
+          <TabsTrigger value="ordenes">Órdenes de compra</TabsTrigger>
+          <TabsTrigger value="requisiciones">Requisiciones</TabsTrigger>
+        </TabsList>
+        <TabsContent value="ordenes" className="space-y-4">
+          <ComprasTable
+            productoInicial={productoInicial}
+            puedeGestionarSiigo={puedeGestionarSiigo}
+            puedeFirmar={puedeFirmar}
+            puedeVerProveedores={puedeVerProveedores}
+          />
+          {catalogoSiigo && <SiigoCatalogoDiferencias estado={catalogoSiigo} />}
+        </TabsContent>
+        <TabsContent value="requisiciones">
+          {result.status === 'authenticated' ? (
+            <RequisicionesPanel rol={result.profile.rol} usuarioId={result.profile.id} />
+          ) : (
+            <RequisicionesPanel rol="lectura" usuarioId={null} />
+          )}
+        </TabsContent>
+      </Tabs>
     </div>
   )
 }
