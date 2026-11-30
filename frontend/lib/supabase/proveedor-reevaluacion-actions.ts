@@ -1,11 +1,19 @@
 'use server'
 
+import {
+  ACCION_CLASIFICACION,
+  ETIQUETA_CLASIFICACION,
+  clasificar,
+  totalFacp02,
+} from '@/lib/proveedores/procedimiento'
+import { leerConfigProcedimiento } from '@/lib/supabase/proveedor-config'
+
 import { requireRole } from '@/lib/auth/require-role'
 import { getDevPreviewReevaluaciones } from '@/lib/dev/preview-proveedores-data'
 import { isDevBypassActive } from '@/lib/dev/preview-bypass'
 import { ROUTE_PERMISSIONS } from '@/lib/permissions/roles'
 import { esMigracionPendiente } from '@/lib/proveedores/errores'
-import { calcularReevaluacion, motivoObligatorio } from '@/lib/proveedores/reevaluacion'
+import { calcularReevaluacion } from '@/lib/proveedores/reevaluacion'
 import { createClient } from '@/lib/supabase/server'
 import { leerConfigDesempeno } from '@/lib/supabase/proveedor-config'
 import { cargarHistoriales } from '@/lib/supabase/proveedor-historial'
@@ -89,6 +97,11 @@ export async function guardarReevaluacion(
   if (errorProveedor || !proveedor) {
     return { ok: false, error: 'No se encontró el proveedor.' }
   }
+  // Tipo C (no crítico): el procedimiento no lo reevalúa. Sin la 084 la columna no existe y se ignora.
+  const { data: tipoFila } = await supabase.from('proveedores').select('tipo').eq('id', proveedorId).maybeSingle()
+  if ((tipoFila as { tipo?: string | null } | null)?.tipo === 'C') {
+    return { ok: false, error: 'Los proveedores tipo C (no críticos) no se reevalúan según el procedimiento.' }
+  }
 
   let filas
   try {
@@ -103,13 +116,20 @@ export async function guardarReevaluacion(
     return { ok: false, error: 'No se pudo calcular la reevaluación.' }
   }
 
-  const { anio, resultado, motivo } = parsed.data
+  const { anio, resultado, motivo, criterios } = parsed.data
   const calculo = calcularReevaluacion(filas, anio, config)
-  if (calculo.porcentaje == null) {
-    return { ok: false, error: `No hay órdenes finalizadas en ${anio} para reevaluar a este proveedor.` }
+
+  // Formato FACP-02: los 10 criterios suman el puntaje (sobre 100) y dan la clasificación.
+  const total = totalFacp02(criterios)
+  if (total == null) {
+    return { ok: false, error: 'Califica los 10 criterios del formato (de 1 a 10).' }
   }
-  if (motivoObligatorio(resultado, calculo.porcentaje, config.umbral) && !motivo) {
-    return { ok: false, error: 'Escribe el motivo de la decisión.' }
+  const configProc = await leerConfigProcedimiento(supabase)
+  const clasificacion = clasificar(total, configProc)
+  const requiereMotivo =
+    resultado === 'no_continuar' || clasificacion === 'regular' || clasificacion === 'deficiente'
+  if (requiereMotivo && !motivo) {
+    return { ok: false, error: 'Escribe las observaciones y el plan de acción.' }
   }
 
   const detalle: DetalleReevaluacion = {
@@ -122,14 +142,19 @@ export async function guardarReevaluacion(
     pesos: config.pesos,
     penalizacionDia: config.penalizacionDia,
     penalizacionDevolucion: config.penalizacionDevolucion,
+    criterios,
+    cumplimiento: calculo.porcentaje,
+    clasificacion: ETIQUETA_CLASIFICACION[clasificacion],
+    accion: ACCION_CLASIFICACION[clasificacion],
   }
-  const datos = {
-    porcentaje: calculo.porcentaje,
-    umbral: config.umbral,
+  const datosBase = {
+    porcentaje: total,
+    umbral: configProc.reevBueno,
     resultado,
     motivo: motivo || null,
     detalle,
   }
+  const datos = { ...datosBase, clasificacion, accion: ACCION_CLASIFICACION[clasificacion] }
 
   const { data: existente, error: errorBusqueda } = await supabase
     .from('proveedor_reevaluaciones')
@@ -143,14 +168,20 @@ export async function guardarReevaluacion(
     return { ok: false, error: 'No se pudo guardar la reevaluación.' }
   }
 
-  const { error } = existente
-    ? await supabase
-        .from('proveedor_reevaluaciones')
-        .update(datos)
-        .eq('id', (existente as { id: number }).id)
-    : await supabase
-        .from('proveedor_reevaluaciones')
-        .insert({ ...datos, proveedor_id: proveedorId, anio })
+  const escribir = (valores: Record<string, unknown>) =>
+    existente
+      ? supabase
+          .from('proveedor_reevaluaciones')
+          .update(valores)
+          .eq('id', (existente as { id: number }).id)
+      : supabase
+          .from('proveedor_reevaluaciones')
+          .insert({ ...valores, proveedor_id: proveedorId, anio })
+  let { error } = await escribir(datos)
+  if (esMigracionPendiente(error)) {
+    // Sin la 084 no hay columnas de clasificación: queda en el detalle.
+    ;({ error } = await escribir(datosBase))
+  }
 
   if (error) {
     if (esMigracionPendiente(error)) return { ok: false, error: MENSAJE_MIGRACION }

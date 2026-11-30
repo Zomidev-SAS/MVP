@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { fetchConfigProcedimiento } from '@/lib/supabase/proveedor-config-actions'
 import { notFound } from 'next/navigation'
 import { ArrowLeft } from 'lucide-react'
 import { RoleGuard } from '@/components/shared/RoleGuard'
@@ -29,9 +30,10 @@ async function ProveedorContent({ params, searchParams }: ProveedorPageProps) {
   const proveedor = await fetchProveedorById(proveedorId)
   if (!proveedor) notFound()
 
-  const [historial, reevaluaciones] = await Promise.all([
+  const [historial, reevaluaciones, configProcedimiento] = await Promise.all([
     fetchHistorialProveedor(proveedorId),
     fetchReevaluaciones(proveedorId),
+    fetchConfigProcedimiento(),
   ])
   const datosContacto = [proveedor.contacto, proveedor.email, proveedor.telefono].filter(Boolean)
 
@@ -58,7 +60,8 @@ async function ProveedorContent({ params, searchParams }: ProveedorPageProps) {
         errorHistorial={historial.error}
         config={historial.config}
         proveedorId={proveedor.id}
-        proveedor={{ nombre: proveedor.nombre, nit: proveedor.nit }}
+        proveedor={{ nombre: proveedor.nombre, nit: proveedor.nit, tipo: proveedor.tipo ?? null }}
+        configProcedimiento={configProcedimiento}
         reevaluaciones={reevaluaciones.reevaluaciones}
         errorReevaluaciones={reevaluaciones.error}
         ordenInicial={ordenInicial}
