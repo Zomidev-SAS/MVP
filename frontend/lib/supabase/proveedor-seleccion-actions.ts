@@ -1,5 +1,10 @@
 'use server'
 
+import { compararCandidatos } from '@/lib/proveedores/seleccion'
+import { resultadoSeleccion } from '@/lib/proveedores/procedimiento'
+import { cotizacionesMinimas } from '@/lib/proveedores/registro'
+import { leerConfigProcedimiento } from '@/lib/supabase/proveedor-config'
+
 import { requireRole } from '@/lib/auth/require-role'
 import {
   getDevPreviewHistorial,
@@ -39,6 +44,7 @@ type CandidatoRow = {
   calidad: Candidato['calidad']
   observaciones: string | null
   orden: number
+  antecedentes?: 'sin' | 'con' | null
   proveedores: { nombre: string } | null
 }
 
@@ -53,6 +59,7 @@ function mapCandidato(row: CandidatoRow): Candidato {
     calidad: row.calidad,
     observaciones: row.observaciones,
     orden: row.orden,
+    antecedentes: row.antecedentes ?? null,
   }
 }
 
@@ -106,18 +113,27 @@ export async function fetchSeleccionById(id: number): Promise<Seleccion | null> 
   if (!auth.ok) return null
 
   const supabase = await createClient()
-  const { data, error } = await supabase
-    .from('proveedor_selecciones')
-    .select(
-      `${SELECT_SELECCION}, proveedor_seleccion_candidatos(id, proveedor_id, nombre_nuevo, precio, tiempo_entrega_dias, calidad, observaciones, orden, proveedores(nombre))`
-    )
-    .eq('id', id)
-    .maybeSingle()
+  const consulta = (extra: boolean) =>
+    supabase
+      .from('proveedor_selecciones')
+      .select(
+        extra
+          ? `${SELECT_SELECCION}, tipo_proveedor, proveedor_seleccion_candidatos(id, proveedor_id, nombre_nuevo, precio, tiempo_entrega_dias, calidad, observaciones, orden, antecedentes, proveedores(nombre))`
+          : `${SELECT_SELECCION}, proveedor_seleccion_candidatos(id, proveedor_id, nombre_nuevo, precio, tiempo_entrega_dias, calidad, observaciones, orden, proveedores(nombre))`
+      )
+      .eq('id', id)
+      .maybeSingle()
+  // Sin la migración 084 no existen tipo_proveedor ni antecedentes: se lee lo anterior.
+  let { data, error } = (await consulta(true)) as { data: unknown; error: { code?: string } | null }
+  if (error?.code === '42703') {
+    ;({ data, error } = (await consulta(false)) as { data: unknown; error: { code?: string } | null })
+  }
 
   if (error || !data) {
     if (error && !esMigracionPendiente(error)) console.error('Failed to load seleccion:', error)
     return null
   }
+
 
   const { proveedor_seleccion_candidatos, ...resto } = data as unknown as Omit<Seleccion, 'candidatos'> & {
     proveedor_seleccion_candidatos: CandidatoRow[]
@@ -147,6 +163,37 @@ export async function guardarSeleccion(input: GuardarSeleccionInput): Promise<Se
   const datos = parsed.data
   const supabase = await createClient()
 
+  // Reglas del procedimiento (7.5) al decidir: cotizaciones mínimas, antecedentes y umbral.
+  if (datos.estado === 'decidida' && datos.elegido != null) {
+    const minimo = cotizacionesMinimas(datos.tipo_proveedor)
+    if (datos.candidatos.length < minimo) {
+      return {
+        ok: false,
+        error: `Para un proveedor tipo ${datos.tipo_proveedor ?? 'A o B'} el procedimiento pide ${minimo} cotizaciones (hay ${datos.candidatos.length}).`,
+      }
+    }
+    const elegidoCand = datos.candidatos[datos.elegido]
+    if (elegidoCand.antecedentes === 'con') {
+      return { ok: false, error: 'El proveedor elegido tiene antecedentes fiscales: queda rechazado.' }
+    }
+    const config = await leerConfigProcedimiento(supabase)
+    const comparacion = compararCandidatos(
+      datos.candidatos.map((c) => ({
+        precio: c.precio,
+        tiempo_entrega_dias: c.tiempo_entrega_dias,
+        calidad: c.calidad,
+        rechazado: c.antecedentes === 'con',
+      }))
+    )
+    const puntaje = comparacion.puntajes[datos.elegido]?.global ?? null
+    if (resultadoSeleccion(puntaje, false, config) === 'no_aprobado') {
+      return {
+        ok: false,
+        error: `El elegido obtiene ${puntaje} %: por debajo de ${config.seleccionContingencia} % no se aprueba.`,
+      }
+    }
+  }
+
   const elegido = datos.elegido == null ? null : datos.candidatos[datos.elegido]
   let nombreElegido: string | null = elegido?.nombre_nuevo || null
   if (elegido?.proveedor_id != null) {
@@ -165,11 +212,17 @@ export async function guardarSeleccion(input: GuardarSeleccionInput): Promise<Se
     proveedor_elegido_id: elegido?.proveedor_id ?? null,
     nombre_elegido: nombreElegido,
     conclusion: datos.conclusion || null,
+    tipo_proveedor: datos.tipo_proveedor,
   }
 
   let id = datos.id
   if (id != null) {
-    const { error } = await supabase.from('proveedor_selecciones').update(cabecera).eq('id', id)
+    let { error } = await supabase.from('proveedor_selecciones').update(cabecera).eq('id', id)
+    if (esMigracionPendiente(error)) {
+      const { tipo_proveedor: _omitido, ...sinTipo } = cabecera
+      void _omitido
+      ;({ error } = await supabase.from('proveedor_selecciones').update(sinTipo).eq('id', id))
+    }
     if (error) {
       if (esMigracionPendiente(error)) return { ok: false, error: MENSAJE_MIGRACION }
       console.error('Failed to update seleccion:', error)
@@ -199,21 +252,35 @@ export async function guardarSeleccion(input: GuardarSeleccionInput): Promise<Se
     return { ok: false, error: 'No se pudieron guardar los proveedores comparados.' }
   }
 
-  const { error: errorCandidatos } = await supabase.from('proveedor_seleccion_candidatos').insert(
-    datos.candidatos.map((c, i) => ({
-      seleccion_id: id,
-      proveedor_id: c.proveedor_id,
-      nombre_nuevo: c.proveedor_id == null ? c.nombre_nuevo : null,
-      precio: c.precio,
-      tiempo_entrega_dias: c.tiempo_entrega_dias,
-      calidad: c.calidad,
-      observaciones: c.observaciones || null,
-      orden: i + 1,
-    }))
-  )
+  const filasCandidatos = datos.candidatos.map((c, i) => ({
+    seleccion_id: id,
+    proveedor_id: c.proveedor_id,
+    nombre_nuevo: c.proveedor_id == null ? c.nombre_nuevo : null,
+    precio: c.precio,
+    tiempo_entrega_dias: c.tiempo_entrega_dias,
+    calidad: c.calidad,
+    observaciones: c.observaciones || null,
+    orden: i + 1,
+    antecedentes: c.antecedentes,
+  }))
+  let { error: errorCandidatos } = await supabase.from('proveedor_seleccion_candidatos').insert(filasCandidatos)
+  if (esMigracionPendiente(errorCandidatos)) {
+    // Sin la migración 084 se guardan sin los antecedentes.
+    ;({ error: errorCandidatos } = await supabase
+      .from('proveedor_seleccion_candidatos')
+      .insert(filasCandidatos.map(({ antecedentes: _omitido, ...resto }) => (void _omitido, resto))))
+  }
   if (errorCandidatos) {
     console.error('Failed to insert candidatos:', errorCandidatos)
     return { ok: false, error: 'No se pudieron guardar los proveedores comparados.' }
+  }
+
+  if (datos.estado === 'decidida' && elegido?.proveedor_id != null && datos.tipo_proveedor) {
+    await supabase
+      .from('proveedores')
+      .update({ tipo: datos.tipo_proveedor })
+      .eq('id', elegido.proveedor_id)
+      .is('tipo', null)
   }
 
   return { ok: true, id }
