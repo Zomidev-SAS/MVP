@@ -46,6 +46,16 @@ export const DOCUMENTOS: Array<{ clave: ClaveDocumento; etiqueta: string }> = [
   { clave: 'cedula', etiqueta: 'Cédula (o del representante legal)' },
 ]
 
+/** Un documento subido (bucket proveedores-documentos, migración 085). */
+export interface DocumentoArchivo {
+  path: string
+  nombre: string
+  subido_at: string
+  subido_por?: string | null
+}
+
+export type DocumentosProveedor = Partial<Record<ClaveDocumento, DocumentoArchivo>>
+
 export type TipoPersona = 'natural' | 'juridica'
 
 /** Documentos que exige el registro según el tipo de persona. */
@@ -58,23 +68,36 @@ export interface EstadoDocumentos {
   avisos: string[]
 }
 
+function esArchivo(valor: unknown): valor is DocumentoArchivo {
+  return typeof valor === 'object' && valor !== null && typeof (valor as DocumentoArchivo).path === 'string'
+}
+
 /**
- * Qué falta del registro. La cámara de comercio debe tener máximo 30 días al registrar o actualizar:
- * si la fecha guardada es más antigua, se avisa para pedir una nueva en la próxima actualización.
+ * Qué archivos faltan del registro. La cámara de comercio debe tener máximo 30 días al registrar o
+ * actualizar: si se subió hace más de 30 días, se avisa para pedir una nueva en la próxima actualización.
  */
 export function estadoDocumentos(
   tipoPersona: TipoPersona | null | undefined,
-  documentos: Partial<Record<ClaveDocumento, string>> | null | undefined,
+  documentos: DocumentosProveedor | Record<string, unknown> | null | undefined,
   hoy: Date = new Date()
 ): EstadoDocumentos {
-  const docs = documentos ?? {}
+  const docs = (documentos ?? {}) as Record<string, unknown>
   const faltantes = documentosRequeridos(tipoPersona)
-    .filter((clave) => !docs[clave])
+    .filter((clave) => !esArchivo(docs[clave]))
     .map((clave) => DOCUMENTOS.find((d) => d.clave === clave)!.etiqueta)
   const avisos: string[] = []
-  if (docs.camara) {
-    const dias = Math.floor((hoy.getTime() - new Date(`${docs.camara}T12:00:00`).getTime()) / 86_400_000)
-    if (dias > 30) avisos.push(`La cámara de comercio es de hace ${dias} días (pedir una de máximo 30)`)
+  const camara = docs.camara
+  if (esArchivo(camara)) {
+    const dias = Math.floor((hoy.getTime() - new Date(camara.subido_at).getTime()) / 86_400_000)
+    if (dias > 30) avisos.push(`La cámara de comercio se subió hace ${dias} días (pedir una nueva al actualizar)`)
   }
   return { faltantes, avisos }
+}
+
+export function documentoSubido(
+  documentos: DocumentosProveedor | Record<string, unknown> | null | undefined,
+  clave: ClaveDocumento
+): DocumentoArchivo | null {
+  const valor = (documentos as Record<string, unknown> | null | undefined)?.[clave]
+  return esArchivo(valor) ? valor : null
 }

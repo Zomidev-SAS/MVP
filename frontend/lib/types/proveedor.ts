@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { ClaveDocumento, TipoPersona, TipoProveedor } from '@/lib/proveedores/registro'
+import type { DocumentosProveedor, TipoPersona, TipoProveedor } from '@/lib/proveedores/registro'
 
 /** Código que devuelven las acciones cuando la tabla o columna todavía no existe en Supabase. */
 export const MIGRACION_PENDIENTE = 'migracion_pendiente'
@@ -25,8 +25,8 @@ export interface Proveedor {
   ciudad?: string | null
   representante_legal?: string | null
   producto_servicio?: string | null
-  /** Fecha (AAAA-MM-DD) de cada documento entregado. */
-  documentos?: Partial<Record<ClaveDocumento, string>> | null
+  /** Archivos del registro (RUT, cámara, certificación bancaria, cédula), migración 085. */
+  documentos?: DocumentosProveedor | null
   antecedentes_revisados_at?: string | null
   /** true: sin antecedentes fiscales; false: con antecedentes (proveedor rechazado). */
   antecedentes_ok?: boolean | null
@@ -70,10 +70,6 @@ export const guardarProveedorSchema = z.object({
   ciudad: z.string().trim(),
   representante_legal: z.string().trim(),
   producto_servicio: z.string().trim(),
-  doc_rut: z.string().trim().refine((v) => v === '' || /^\d{4}-\d{2}-\d{2}$/.test(v), 'Fecha inválida'),
-  doc_camara: z.string().trim().refine((v) => v === '' || /^\d{4}-\d{2}-\d{2}$/.test(v), 'Fecha inválida'),
-  doc_bancaria: z.string().trim().refine((v) => v === '' || /^\d{4}-\d{2}-\d{2}$/.test(v), 'Fecha inválida'),
-  doc_cedula: z.string().trim().refine((v) => v === '' || /^\d{4}-\d{2}-\d{2}$/.test(v), 'Fecha inválida'),
   /** '' sin revisar; 'sin' sin antecedentes; 'con' con antecedentes fiscales (rechazado). */
   antecedentes: z.enum(['', 'sin', 'con']),
   antecedentes_fecha: z.string().trim().refine((v) => v === '' || /^\d{4}-\d{2}-\d{2}$/.test(v), 'Fecha inválida'),

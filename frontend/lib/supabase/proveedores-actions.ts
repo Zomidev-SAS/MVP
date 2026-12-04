@@ -48,18 +48,13 @@ function extrasImportacion(f: GuardarProveedorInput): Record<string, string> {
 
 /** Campos del registro FACP-01 y la clasificación, listos para guardar (migración 084). */
 function camposRegistro(datos: GuardarProveedorInput) {
-  const documentos: Record<string, string> = {}
-  if (datos.doc_rut) documentos.rut = datos.doc_rut
-  if (datos.doc_camara) documentos.camara = datos.doc_camara
-  if (datos.doc_bancaria) documentos.bancaria = datos.doc_bancaria
-  if (datos.doc_cedula) documentos.cedula = datos.doc_cedula
+  // Los documentos son archivos y se suben aparte (proveedor-documentos-actions): aquí no se tocan.
   return {
     tipo: datos.tipo || null,
     tipo_persona: datos.tipo_persona || null,
     ciudad: vacioANull(datos.ciudad),
     representante_legal: vacioANull(datos.representante_legal),
     producto_servicio: vacioANull(datos.producto_servicio),
-    documentos,
     antecedentes_ok: datos.antecedentes === '' ? null : datos.antecedentes === 'sin',
     antecedentes_revisados_at: datos.antecedentes === '' ? null : datos.antecedentes_fecha || null,
   }
