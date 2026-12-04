@@ -97,10 +97,6 @@ export function leerCsvProveedores(texto: string): LecturaProveedores {
       ciudad: columnas.ciudad ? (registro[columnas.ciudad] ?? '') : '',
       representante_legal: '',
       producto_servicio: columnas.producto_servicio ? (registro[columnas.producto_servicio] ?? '') : '',
-      doc_rut: '',
-      doc_camara: '',
-      doc_bancaria: '',
-      doc_cedula: '',
       antecedentes: '' as const,
       antecedentes_fecha: '',
     }
