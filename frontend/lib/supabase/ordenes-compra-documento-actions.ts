@@ -14,7 +14,7 @@ const CODIGO_SIN_CATALOGO = 'SIN-CODIGO'
 
 export type SubirOcResultado =
   | { ok: true; id: number; numero: string; sinCodigo: string[] }
-  | { ok: false; error: string }
+  | { ok: false; error: string; duplicada?: { id: number; numero: string } }
 
 export type SimpleResultado = { ok: true } | { ok: false; error: string }
 
@@ -78,7 +78,11 @@ export async function subirOrdenCompraDocumento(formData: FormData): Promise<Sub
     .limit(1)
   if (yaCargadas && yaCargadas.length > 0) {
     console.warn(`OC upload rejected (${archivo.name}): ${oc.numero_oc} ya está cargada`)
-    return { ok: false, error: `La orden ${oc.numero_oc} ya está cargada en Compras.` }
+    return {
+      ok: false,
+      error: `La orden ${oc.numero_oc} ya está cargada en Compras.`,
+      duplicada: { id: yaCargadas[0].id, numero: oc.numero_oc },
+    }
   }
 
   // Siigo no trae el código en la OC: se busca en el catálogo por nombre.
@@ -160,6 +164,25 @@ export async function subirOrdenCompraDocumento(formData: FormData): Promise<Sub
   }
 
   return { ok: true, id: insertada.id, numero: oc.numero_oc, sinCodigo }
+}
+
+/**
+ * El navegador avisa aquí cuando la subida de una OC no recibió respuesta del panel
+ * (red caída, Cloudflare, página desactualizada), para que quede en el registro del servidor.
+ */
+export async function registrarFalloSubidaOc(detalle: {
+  archivo: string
+  bytes: number
+  intento: number
+  mensaje: string
+}): Promise<void> {
+  const auth = await requireRole(['supervisor', 'compras'])
+  if (!auth.ok) return
+  const texto = (v: unknown, max: number) => String(v ?? '').replace(/\s+/g, ' ').slice(0, max)
+  console.warn(
+    `OC upload failed in browser (usuario ${auth.user.id}, ${texto(detalle.archivo, 120)}, ` +
+      `${Number(detalle.bytes) || 0} bytes, intento ${Number(detalle.intento) || 0}): ${texto(detalle.mensaje, 300)}`
+  )
 }
 
 /**
