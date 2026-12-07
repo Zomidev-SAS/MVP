@@ -44,6 +44,7 @@ import { FacturaProveedorDialog, type ModoFacturaProveedor } from '@/components/
 import {
   corregirProveedoresOrdenesDocumento,
   subirOrdenCompraDocumento,
+  registrarFalloSubidaOc,
 } from '@/lib/supabase/ordenes-compra-documento-actions'
 import type { EstadoSyncSiigo } from '@/lib/types/siigo'
 
@@ -324,30 +325,56 @@ export function ComprasTable({
     try {
       const formData = new FormData()
       formData.set('archivo', archivo)
-      const res = await subirOrdenCompraDocumento(formData)
-      if (!res.ok) {
-        toast.error(res.error, { id: aviso })
+
+      // Si la respuesta no llega (red, Cloudflare, servidor ocupado) se reintenta sola.
+      // Si en el reintento la orden ya aparece cargada, es que el primer intento sí la guardó.
+      const MAX_INTENTOS = 3
+      let ultimoError: unknown = null
+      for (let intento = 1; intento <= MAX_INTENTOS; intento++) {
+        let res: Awaited<ReturnType<typeof subirOrdenCompraDocumento>>
+        try {
+          res = await subirOrdenCompraDocumento(formData)
+        } catch (error) {
+          ultimoError = error
+          console.error(`Failed to upload OC document (intento ${intento}):`, error)
+          void registrarFalloSubidaOc({
+            archivo: archivo.name,
+            bytes: archivo.size,
+            intento,
+            mensaje: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
+          }).catch(() => {})
+          if (intento < MAX_INTENTOS) {
+            toast.loading(`La conexión falló; reintentando (${intento + 1} de ${MAX_INTENTOS})…`, { id: aviso })
+            await new Promise((r) => setTimeout(r, 1500 * intento))
+          }
+          continue
+        }
+
+        if (!res.ok && res.duplicada && intento > 1) {
+          toast.success(`Orden ${res.duplicada.numero} cargada. Queda pendiente de firma.`, { id: aviso })
+          recargar()
+          return
+        }
+        if (!res.ok) {
+          toast.error(res.error, { id: aviso })
+          return
+        }
+        toast.success(`Orden ${res.numero} cargada. Queda pendiente de firma.`, { id: aviso })
+        if (res.sinCodigo.length > 0) {
+          toast.warning(
+            `Sin código en el catálogo (quedaron como SIN-CODIGO): ${res.sinCodigo.join(', ')}`
+          )
+        }
+        recargar()
         return
       }
-      toast.success(`Orden ${res.numero} cargada. Queda pendiente de firma.`, { id: aviso })
-      if (res.sinCodigo.length > 0) {
-        toast.warning(
-          `Sin código en el catálogo (quedaron como SIN-CODIGO): ${res.sinCodigo.join(', ')}`
-        )
-      }
+
+      toast.error(mensajeFalloSubida(ultimoError), { id: aviso, duration: 15000 })
       recargar()
-    } catch (error) {
-      // Red caída, sesión vencida, servidor reiniciado o página desactualizada: antes no se decía nada.
-      console.error('Failed to upload OC document:', error)
-      toast.error(
-        'No se pudo subir la orden. Recarga la página (Ctrl+F5) e inténtalo de nuevo; si sigue igual, avisa a soporte.',
-        { id: aviso, duration: 12000 }
-      )
     } finally {
       setSubiendoDocumento(false)
     }
   }
-
 
   async function handleEliminar(id: number) {
     const res = await eliminarOrdenCompra(id)
@@ -756,4 +783,16 @@ export function ComprasTable({
       />
     </div>
   )
+}
+
+/** Explica en palabras simples por qué no llegó la respuesta de la subida. */
+function mensajeFalloSubida(error: unknown): string {
+  const texto = error instanceof Error ? `${error.name} ${error.message}` : String(error)
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return 'No se pudo subir la orden: el equipo perdió la conexión a internet. Revisa la conexión e inténtalo de nuevo.'
+  }
+  if (/unexpected response|server action|failed-to-find|not found/i.test(texto)) {
+    return 'No se pudo subir la orden: la página quedó desactualizada o la respuesta fue bloqueada en el camino. Recarga la página (Ctrl+F5) e inténtalo de nuevo.'
+  }
+  return 'No se pudo subir la orden tras 3 intentos: la conexión con el panel se cortó. Revisa la lista (puede que sí haya quedado) e inténtalo de nuevo; si sigue igual, avisa a soporte.'
 }
