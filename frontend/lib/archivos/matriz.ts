@@ -58,7 +58,7 @@ const MATRIZ: Record<Carpeta, Permisos> = {
     ver: ['supervisor', 'compras', 'comercial', 'auditoria'],
     subir: ['supervisor', 'compras'],
   },
-  contabilidad: { ver: ['supervisor', 'auditoria'], subir: ['supervisor'] },
+  contabilidad: { ver: ['supervisor', 'compras', 'auditoria'], subir: ['supervisor'] },
   ingenieria: {
     ver: ['supervisor', 'metalmecanica', 'produccion', 'instalacion', 'auditoria'],
     subir: ['supervisor', 'metalmecanica'],

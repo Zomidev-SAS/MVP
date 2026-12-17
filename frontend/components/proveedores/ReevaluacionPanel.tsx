@@ -27,7 +27,6 @@ import {
   aniosDisponibles,
   calcularReevaluacion,
   filasDelAnio,
-  motivoObligatorio,
 } from '@/lib/proveedores/reevaluacion'
 import { guardarReevaluacion } from '@/lib/supabase/proveedor-reevaluacion-actions'
 import { MIGRACION_PENDIENTE } from '@/lib/types/proveedor'
@@ -38,6 +37,34 @@ import {
   type ResultadoReevaluacion,
 } from '@/lib/types/proveedor-reevaluacion'
 import { cn } from '@/lib/utils'
+import {
+  ACCION_CLASIFICACION,
+  CRITERIOS_FACP02,
+  ETIQUETA_CLASIFICACION,
+  clasificar,
+  totalFacp02,
+  type ConfigProcedimiento,
+} from '@/lib/proveedores/procedimiento'
+import type { ResumenReevaluacion } from '@/lib/proveedores/reevaluacion'
+
+type Criterios = Record<string, number | null>
+
+/**
+ * Puntajes iniciales del formato: los guardados; si no hay, se sugieren desde el control de
+ * compras del año (especificaciones ← calidad, cantidades ← cantidad, tiempos ← tiempo).
+ */
+function criteriosIniciales(registro: Reevaluacion | undefined | null, calculo: ResumenReevaluacion): Criterios {
+  const guardados = registro?.detalle?.criterios
+  const base: Criterios = Object.fromEntries(CRITERIOS_FACP02.map((c) => [c.clave, guardados?.[c.clave] ?? null]))
+  if (guardados) return base
+  const sugerir = (valor: number | null) => (valor == null ? null : Math.min(10, Math.max(1, Math.round(valor / 10))))
+  return {
+    ...base,
+    especificaciones: sugerir(calculo.promedios.calidad),
+    cantidades: sugerir(calculo.promedios.cantidad),
+    tiempos: sugerir(calculo.promedios.tiempo),
+  }
+}
 
 const SELECT_CLASS =
   'flex h-8 rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30'
@@ -56,6 +83,7 @@ interface ReevaluacionPanelProps {
   proveedor: ProveedorExportable
   reevaluaciones: Reevaluacion[]
   error?: string
+  configProcedimiento: ConfigProcedimiento
 }
 
 function anioInicial(filas: FilaHistorial[], config: ConfigDesempeno, anioActual: number): number {
@@ -70,6 +98,7 @@ export function ReevaluacionPanel({
   proveedor,
   reevaluaciones,
   error,
+  configProcedimiento,
 }: ReevaluacionPanelProps) {
   const router = useRouter()
   const anioActual = new Date().getFullYear()
@@ -80,6 +109,9 @@ export function ReevaluacionPanel({
   )
   const [motivo, setMotivo] = useState(existenteInicial?.motivo ?? '')
   const [guardando, setGuardando] = useState(false)
+  const [criterios, setCriterios] = useState<Criterios>(() =>
+    criteriosIniciales(existenteInicial, calcularReevaluacion(filas, anio, config))
+  )
 
   const anios = useMemo(
     () =>
@@ -95,7 +127,11 @@ export function ReevaluacionPanel({
     [calculo, ordenesDelAnio, config]
   )
   const existente = reevaluaciones.find((r) => r.anio === anio) ?? null
-  const exigeMotivo = motivoObligatorio(resultado, calculo.porcentaje, config.umbral)
+  const totalPuntos = totalFacp02(criterios)
+  const clasificacion = totalPuntos == null ? null : clasificar(totalPuntos, configProcedimiento)
+  const exigeMotivo =
+    resultado === 'no_continuar' || clasificacion === 'regular' || clasificacion === 'deficiente'
+  const esTipoC = proveedor.tipo === 'C'
   const sinMigracion = error === MIGRACION_PENDIENTE
 
   function cambiarAnio(siguiente: number) {
@@ -103,15 +139,25 @@ export function ReevaluacionPanel({
     const registro = reevaluaciones.find((r) => r.anio === siguiente)
     setResultado(registro?.resultado ?? 'continuar')
     setMotivo(registro?.motivo ?? '')
+    setCriterios(criteriosIniciales(registro, calcularReevaluacion(filas, siguiente, config)))
   }
 
   async function guardar() {
+    if (totalPuntos == null) {
+      toast.error('Califica los 10 criterios del formato (de 1 a 10).')
+      return
+    }
     if (exigeMotivo && !motivo.trim()) {
-      toast.error('Escribe el motivo de la decisión.')
+      toast.error('Escribe las observaciones y el plan de acción.')
       return
     }
     setGuardando(true)
-    const respuesta = await guardarReevaluacion(proveedorId, { anio, resultado, motivo })
+    const respuesta = await guardarReevaluacion(proveedorId, {
+      anio,
+      resultado,
+      motivo,
+      criterios: criterios as Record<string, number>,
+    })
     setGuardando(false)
     if (respuesta.ok) {
       toast.success(`Reevaluación ${anio} guardada.`)
@@ -223,11 +269,89 @@ export function ReevaluacionPanel({
         </div>
       </section>
 
+      {esTipoC && (
+        <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm">
+          Proveedor tipo C (no crítico): según el procedimiento no se evalúa ni se reevalúa.
+        </p>
+      )}
+
+      <section aria-labelledby="titulo-facp02" className="space-y-3">
+        <div>
+          <h2 id="titulo-facp02" className="text-base font-semibold">
+            Evaluación {anio} · formato FACP-02
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            Califica cada criterio de 1 a 10 (total 100). Especificaciones, cantidades y tiempos se sugieren desde el
+            control de compras del año; puedes cambiarlos.
+          </p>
+        </div>
+        <div className="overflow-x-auto rounded-md border">
+          <Table className="min-w-[560px]">
+            <TableHeader>
+              <TableRow>
+                <TableHead className="w-44">Factor</TableHead>
+                <TableHead>Parámetro</TableHead>
+                <TableHead className="w-28 text-right">Puntaje (1 a 10)</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {CRITERIOS_FACP02.map((c, i) => (
+                <TableRow key={c.clave}>
+                  <TableCell className="text-muted-foreground">
+                    {i === 0 || CRITERIOS_FACP02[i - 1].factor !== c.factor ? c.factor : ''}
+                  </TableCell>
+                  <TableCell className="whitespace-normal">{c.texto}</TableCell>
+                  <TableCell className="text-right">
+                    <select
+                      aria-label={c.texto}
+                      className={cn(SELECT_CLASS, 'ml-auto w-20')}
+                      value={criterios[c.clave] ?? ''}
+                      disabled={esTipoC}
+                      onChange={(e) =>
+                        setCriterios((actual) => ({
+                          ...actual,
+                          [c.clave]: e.target.value === '' ? null : Number(e.target.value),
+                        }))
+                      }
+                    >
+                      <option value="">—</option>
+                      {Array.from({ length: 10 }, (_, k) => 10 - k).map((n) => (
+                        <option key={n} value={n}>
+                          {n}
+                        </option>
+                      ))}
+                    </select>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+        <div className="flex flex-wrap items-baseline gap-x-6 gap-y-1">
+          <p className="text-2xl font-semibold tabular-nums">
+            {totalPuntos ?? '—'}
+            <span className="text-base font-normal text-muted-foreground"> / 100</span>
+          </p>
+          {clasificacion && (
+            <p className={cn('text-sm font-medium', clasificacion === 'deficiente' && 'text-destructive')}>
+              {ETIQUETA_CLASIFICACION[clasificacion]} · {ACCION_CLASIFICACION[clasificacion]}
+            </p>
+          )}
+          {!clasificacion && (
+            <p className="text-sm text-muted-foreground">Faltan criterios por calificar.</p>
+          )}
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Excelente desde {configProcedimiento.reevExcelente} · Bueno desde {configProcedimiento.reevBueno} · Regular
+          desde {configProcedimiento.reevRegular} · Deficiente por debajo.
+        </p>
+      </section>
+
       <section aria-labelledby="titulo-decision" className="space-y-3">
         <h2 id="titulo-decision" className="text-base font-semibold">
           Decisión {anio}
         </h2>
-        <fieldset className="flex flex-wrap gap-2" disabled={calculo.porcentaje == null}>
+        <fieldset className="flex flex-wrap gap-2" disabled={esTipoC}>
           <legend className="sr-only">¿Se continúa con el proveedor?</legend>
           {RESULTADOS_REEVALUACION.map((opcion) => (
             <label
@@ -253,14 +377,14 @@ export function ReevaluacionPanel({
 
         <div className="max-w-2xl space-y-1.5">
           <Label htmlFor="motivo-reevaluacion">
-            Motivo {exigeMotivo ? '(obligatorio)' : '(opcional)'}
+            Observaciones y plan de acción {exigeMotivo ? '(obligatorio)' : '(opcional)'}
           </Label>
           <Textarea
             id="motivo-reevaluacion"
             rows={3}
             value={motivo}
             onChange={(e) => setMotivo(e.target.value)}
-            disabled={calculo.porcentaje == null}
+            disabled={esTipoC}
             placeholder={
               resultado === 'no_continuar'
                 ? 'Por qué no se sigue con este proveedor: incumplimientos, calidad, tiempos...'
@@ -269,14 +393,15 @@ export function ReevaluacionPanel({
             aria-describedby="ayuda-motivo"
           />
           <p id="ayuda-motivo" className="text-xs text-muted-foreground">
-            Es obligatorio si no se continúa o si el proveedor queda por debajo del umbral.
+            Es obligatorio si no se continúa o si la clasificación es Regular o Deficiente. Se le envía al proveedor
+            con el resultado.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <Button
             onClick={guardar}
-            disabled={guardando || calculo.porcentaje == null || sinMigracion}
+            disabled={guardando || esTipoC || sinMigracion}
           >
             {guardando ? 'Guardando...' : existente ? 'Actualizar reevaluación' : 'Guardar reevaluación'}
           </Button>
@@ -312,7 +437,8 @@ export function ReevaluacionPanel({
               <TableHeader>
                 <TableRow>
                   <TableHead>Año</TableHead>
-                  <TableHead className="text-right">Cumplimiento</TableHead>
+                  <TableHead className="text-right">Puntaje</TableHead>
+                  <TableHead>Clasificación</TableHead>
                   <TableHead>Decisión</TableHead>
                   <TableHead>Registrada por</TableHead>
                   <TableHead>Fecha</TableHead>
@@ -322,7 +448,12 @@ export function ReevaluacionPanel({
                 {reevaluaciones.map((r) => (
                   <TableRow key={r.id}>
                     <TableCell className="tabular-nums font-medium">{r.anio}</TableCell>
-                    <TableCell className="text-right tabular-nums">{formatearPorcentaje(r.porcentaje)}</TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {r.detalle?.criterios ? `${r.porcentaje} / 100` : formatearPorcentaje(r.porcentaje)}
+                    </TableCell>
+                    <TableCell>
+                      {r.detalle?.criterios ? ETIQUETA_CLASIFICACION[clasificar(r.porcentaje, configProcedimiento)] : '—'}
+                    </TableCell>
                     <TableCell className={cn(r.resultado === 'no_continuar' && 'text-destructive')}>
                       {ETIQUETA_RESULTADO[r.resultado]}
                     </TableCell>

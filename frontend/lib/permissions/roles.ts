@@ -15,6 +15,7 @@ import {
   Mail,
   FolderOpen,
   Truck,
+  Car,
   type LucideIcon,
 } from 'lucide-react'
 import { ALL_ROLES, type Role } from '@/lib/types/database'
@@ -31,6 +32,7 @@ export type RouteKey =
   | 'movimientos'
   | 'formularios'
   | 'archivos'
+  | 'vehiculos'
   | 'entradas'
   | 'ajustes'
   | 'importar'
@@ -58,6 +60,9 @@ export const ROUTE_PERMISSIONS: Record<RouteKey, readonly Role[]> = {
   movimientos: ['supervisor', 'auditoria'] as const,
   // Lectura: formularios operativos (entrada/salida) — sin inventario ni costos.
   formularios: [...ALL_ROLES.filter((r) => r !== 'lectura'), 'lectura'] as readonly Role[],
+  // Ingreso / parqueadero / salida de vehículos (mismo flujo que VehiculosApp): todos los roles.
+  // RLS real: allow_insert_own_formulario (auth.uid() = user_id) para cualquier autenticado.
+  vehiculos: ALL_ROLES,
   // Alineado a la policy real mov_insert_roles_autorizados.
   // Matriz por carpeta en lib/archivos/matriz.ts; aquí solo se exige ver al menos una.
   archivos: ROLES_CON_ARCHIVOS,
@@ -95,6 +100,7 @@ export const NAV_ITEMS: {
   { key: 'compras', label: 'Compras', href: '/compras', icon: ShoppingCart },
   { key: 'proveedores', label: 'Proveedores', href: '/proveedores', icon: Truck },
   { key: 'movimientos', label: 'Movimientos', href: '/movimientos', icon: ArrowLeftRight },
+  { key: 'vehiculos', label: 'Ingreso / salida', href: '/vehiculos', icon: Car },
   { key: 'formularios', label: 'Formularios', href: '/formularios', icon: ClipboardList },
   { key: 'archivos', label: 'Archivos', href: '/archivos', icon: FolderOpen },
   { key: 'entradas', label: 'Entradas', href: '/entradas', icon: FilePlus },
@@ -111,7 +117,7 @@ export const NAV_ITEMS: {
 export const NAV_GROUPS: { label: string; keys: RouteKey[] }[] = [
   {
     label: 'Módulos de planta',
-    keys: ['dashboard', 'visualizacion', 'inventario', 'compras', 'proveedores', 'movimientos', 'formularios', 'archivos', 'entradas'],
+    keys: ['dashboard', 'visualizacion', 'vehiculos', 'inventario', 'compras', 'proveedores', 'movimientos', 'formularios', 'archivos', 'entradas'],
   },
   {
     label: 'Sistema y control',
@@ -125,6 +131,7 @@ export function getRouteKeyForPath(pathname: string): RouteKey | null {
   if (pathname === '/notificaciones') return 'notificaciones'
   if (pathname === '/visualizacion') return 'visualizacion'
   if (pathname === '/proveedores' || pathname.startsWith('/proveedores/')) return 'proveedores'
+  if (pathname === '/vehiculos') return 'vehiculos'
   const item = NAV_ITEMS.find((i) => i.href === pathname)
   return item ? item.key : null
 }

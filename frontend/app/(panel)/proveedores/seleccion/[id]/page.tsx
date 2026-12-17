@@ -5,6 +5,7 @@ import { ROUTE_PERMISSIONS } from '@/lib/permissions/roles'
 import { getCurrentProfile } from '@/lib/supabase/get-current-profile'
 import { fetchProveedores } from '@/lib/supabase/proveedores-actions'
 import { fetchSeleccionById } from '@/lib/supabase/proveedor-seleccion-actions'
+import { fetchConfigProcedimiento } from '@/lib/supabase/proveedor-config-actions'
 
 interface SeleccionPageProps {
   params: Promise<{ id: string }>
@@ -24,10 +25,11 @@ async function SeleccionContent({ params }: SeleccionPageProps) {
   const seleccionId = Number(id)
   if (!esNueva && (!Number.isInteger(seleccionId) || seleccionId <= 0)) notFound()
 
-  const [seleccion, proveedores, perfil] = await Promise.all([
+  const [seleccion, proveedores, perfil, config] = await Promise.all([
     esNueva ? Promise.resolve(null) : fetchSeleccionById(seleccionId),
     fetchProveedores(),
     getCurrentProfile(),
+    fetchConfigProcedimiento(),
   ])
   if (!esNueva && !seleccion) notFound()
 
@@ -39,6 +41,7 @@ async function SeleccionContent({ params }: SeleccionPageProps) {
       seleccion={seleccion}
       proveedores={proveedores.filas}
       puedeEliminar={puedeEliminar}
+      config={config}
     />
   )
 }
