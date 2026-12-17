@@ -54,6 +54,7 @@ import { Campo, CLASE_CAMPO, FirmaPad, GrupoCasillas, Seccion, Selector } from '
 import { Croquis } from '@/components/vehiculos/Croquis'
 import { FotosAdjuntos } from '@/components/vehiculos/FotosAdjuntos'
 import { EscanerVin } from '@/components/vehiculos/EscanerVin'
+import { esErrorDeSesion, useSesionVehiculos } from '@/components/vehiculos/SesionVehiculos'
 
 type Modo = 'ingreso' | 'salida'
 
@@ -133,6 +134,10 @@ export function FormularioInspeccion({
   // Si el teléfono no deja guardar el borrador (sin espacio o modo privado), se avisa.
   const [avisoBorrador, setAvisoBorrador] = useState(false)
   const esIngreso = modo === 'ingreso'
+  const { asegurarSesion, pedirInicio, haySesion } = useSesionVehiculos()
+  // Guardado que quedó esperando señal: se envía solo cuando vuelve internet.
+  const [pendienteSenal, setPendienteSenal] = useState(false)
+  const [enLinea, setEnLinea] = useState(true)
   // Archivos ya escritos en el borrador del teléfono (cada uno se escribe una sola vez).
   const persistidos = useRef(new Set<string>())
   // Las escrituras al borrador van en fila para que una vieja no pise a una nueva.
@@ -266,15 +271,12 @@ export function FormularioInspeccion({
   // Autoguardado del borrador en el teléfono (incluye fotos y firmas).
   // Los archivos nuevos se escriben una sola vez; los cambios del formulario solo
   // reescriben los datos (antes se copiaban todas las fotos y videos en cada tecla).
-  useEffect(() => {
-    if (!estado) return
-    let vigente = true
-    const t = setTimeout(() => {
-      void enCola(async () => {
-        if (!vigente) return
+  const escribirBorrador = useCallback(
+    (e: Estado) =>
+      enCola(async () => {
         let ok = true
         const vivos = new Set<string>()
-        for (const a of estado.adjuntos) {
+        for (const a of e.adjuntos) {
           // Lo que ya subió se recupera por su URL: no hace falta guardarlo en el teléfono.
           if (!a.blob || a.url) continue
           vivos.add(a.id)
@@ -288,16 +290,37 @@ export function FormularioInspeccion({
             persistidos.current.delete(id)
           }
         }
-        const datos: EstadoGuardado = { ...estado, adjuntos: estado.adjuntos.map(adjuntoParaBorrador) }
+        const datos: EstadoGuardado = { ...e, adjuntos: e.adjuntos.map(adjuntoParaBorrador) }
         if (!(await guardarBorrador<EstadoGuardado>(ctx.userId, modo, datos))) ok = false
         if (!ok) setAvisoBorrador(true)
-      })
-    }, 600)
-    return () => {
-      vigente = false
-      clearTimeout(t)
+      }),
+    [enCola, ctx.userId, modo]
+  )
+
+  useEffect(() => {
+    if (!estado) return
+    const t = setTimeout(() => void escribirBorrador(estado), 600)
+    return () => clearTimeout(t)
+  }, [estado, escribirBorrador])
+
+  // Si el teléfono pasa la página a segundo plano (llamada, cámara, se apaga la pantalla,
+  // se cierra la sesión), se guarda YA, sin esperar el medio segundo del autoguardado.
+  useEffect(() => {
+    const ahora = () => {
+      const e = estadoRef.current
+      if (e) void escribirBorrador(e)
     }
-  }, [estado, ctx.userId, modo, enCola])
+    const alOcultar = () => {
+      if (document.visibilityState === 'hidden') ahora()
+    }
+    document.addEventListener('visibilitychange', alOcultar)
+    window.addEventListener('pagehide', ahora)
+    return () => {
+      document.removeEventListener('visibilitychange', alOcultar)
+      window.removeEventListener('pagehide', ahora)
+      ahora()
+    }
+  }, [escribirBorrador])
 
   useEffect(() => {
     onOcupado(guardando)
@@ -357,7 +380,8 @@ export function FormularioInspeccion({
 
   /* --------- GUARDAR --------- */
 
-  const guardar = async () => {
+  // reintento: 1 cuando se llama solo tras volver a entrar (no se reintenta más de una vez).
+  const guardar = async (reintento = 0) => {
     const e0 = estadoRef.current
     if (!e0 || guardando) return
     setError(null)
@@ -382,9 +406,15 @@ export function FormularioInspeccion({
       )
     }
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      return fallar('Sin conexión a internet. El formulario queda guardado en este teléfono; guarda cuando tengas señal.')
+      setPendienteSenal(true)
+      return fallar('Sin internet. Lo llenado sigue en este teléfono y se enviará solo cuando vuelva la señal (deja esta página abierta).')
+    }
+    // Antes de subir nada: sesión viva (se renueva sola o se pide la contraseña aquí mismo).
+    if (!(await asegurarSesion())) {
+      return fallar('Para guardar, vuelve a entrar con tu contraseña. Lo que llenaste sigue en este teléfono.')
     }
 
+    let reintentar = false
     setGuardando(true)
     try {
       const formId = e0.form.id
@@ -506,12 +536,54 @@ export function FormularioInspeccion({
       setVinHint(null)
       window.scrollTo({ top: 0, behavior: 'smooth' })
     } catch (e) {
-      fallar(e instanceof ErrorMedia ? e.mensaje : 'No se pudo guardar. Revisa la conexión e intenta de nuevo; nada se perdió.')
+      const msg = e instanceof ErrorMedia ? e.mensaje : 'No se pudo guardar. Revisa la conexión e intenta de nuevo; nada se perdió.'
+      const enLineaAhora = typeof navigator === 'undefined' || navigator.onLine !== false
+      // Un error que no es de las fotos (la acción no respondió) puede ser la sesión vencida.
+      const sinSesion = esErrorDeSesion(msg) || (!(e instanceof ErrorMedia) && enLineaAhora && !(await haySesion()))
+      if (sinSesion) {
+        // La sesión se venció a mitad del guardado: se pide la contraseña y se sigue solo.
+        setProgreso('Tu sesión se cerró: entra de nuevo para terminar de guardar…')
+        reintentar = reintento === 0 && (await pedirInicio())
+        if (!reintentar) fallar('Para guardar, vuelve a entrar con tu contraseña. Lo que llenaste sigue en este teléfono.')
+      } else if (!enLineaAhora) {
+        setPendienteSenal(true)
+        fallar('Se fue la señal. Lo llenado sigue en este teléfono y se enviará solo cuando vuelva (deja esta página abierta).')
+      } else {
+        fallar(msg)
+      }
     } finally {
       setGuardando(false)
       setProgreso(null)
     }
+    // Lo ya subido queda marcado, así que el reintento sigue desde donde iba.
+    if (reintentar) setTimeout(() => void guardarRef.current(1), 0)
   }
+  const guardarRef = useRef(guardar)
+  useEffect(() => {
+    guardarRef.current = guardar
+  })
+
+  // Señal: aviso en pantalla y envío automático de lo que quedó esperando.
+  useEffect(() => {
+    const actualizar = () => setEnLinea(navigator.onLine)
+    actualizar()
+    window.addEventListener('online', actualizar)
+    window.addEventListener('offline', actualizar)
+    return () => {
+      window.removeEventListener('online', actualizar)
+      window.removeEventListener('offline', actualizar)
+    }
+  }, [])
+  useEffect(() => {
+    if (!pendienteSenal || !enLinea) return
+    // Un momento para que la conexión se estabilice antes de reintentar.
+    const t = setTimeout(() => {
+      setPendienteSenal(false)
+      toast.info('Volvió la señal: enviando el formulario…')
+      void guardarRef.current()
+    }, 2500)
+    return () => clearTimeout(t)
+  }, [pendienteSenal, enLinea])
 
   if (!estado || cargandoBase) {
     return (
@@ -551,6 +623,15 @@ export function FormularioInspeccion({
           </p>
         </div>
       </div>
+
+      {!enLinea || pendienteSenal ? (
+        <div className="sticky top-14 z-20 rounded-lg border border-sky-300 bg-sky-50 p-3 text-sm text-sky-900">
+          {!enLinea
+            ? 'Sin internet. Puedes seguir llenando: todo se guarda en este teléfono.'
+            : 'Volvió la señal, enviando…'}
+          {pendienteSenal && !enLinea ? ' El formulario se enviará solo cuando vuelva la señal; no cierres esta página.' : null}
+        </div>
+      ) : null}
 
       {borradorAviso ? (
         <div className="flex items-start justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
