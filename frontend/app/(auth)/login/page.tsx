@@ -29,12 +29,21 @@ export default function LoginPage() {
 
     try {
       const { error: signInError } = await supabase.auth.signInWithPassword({
-        email,
+        // Los gestores de contraseñas y el teclado del celular a veces agregan espacios o mayúsculas.
+        email: email.trim().toLowerCase(),
         password,
       })
 
       if (signInError) {
-        setError('Credenciales inválidas. Verifica tu correo y contraseña.')
+        const codigo = (signInError as { code?: string }).code ?? ''
+        const estado = (signInError as { status?: number }).status
+        if (codigo === 'email_not_confirmed') {
+          setError('Esta cuenta aún no está activada. Abre el enlace de invitación que llegó al correo.')
+        } else if (estado === 429 || codigo === 'over_request_rate_limit') {
+          setError('Demasiados intentos. Espera unos minutos y vuelve a intentar.')
+        } else {
+          setError('Credenciales inválidas. Verifica tu correo y contraseña.')
+        }
         return
       }
 
