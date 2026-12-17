@@ -425,10 +425,9 @@ export function textoUbicacion(bodega: string, detalle?: string | null): string 
 /* --------- CONSTRUCCIÓN DEL FORMULARIO --------- */
 
 /** Fecha local (Colombia) en formato AAAA-MM-DD, como la usa la app. */
+/** Fecha de hoy (AAAA-MM-DD) en hora de Colombia, sin importar la zona del teléfono. */
 export function hoy(): string {
-  const d = new Date()
-  const p = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+  return new Date().toLocaleDateString('en-CA', { timeZone: 'America/Bogota' })
 }
 
 export function nuevoId(): string {

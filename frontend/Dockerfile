@@ -17,6 +17,8 @@ RUN npm run build
 FROM node:24-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
+# Hora de Colombia en todo lo que arma el servidor (fechas, "hoy", reportes).
+ENV TZ=America/Bogota
 
 RUN addgroup --system --gid 1001 nodejs && adduser --system --uid 1001 nextjs
 

@@ -29,5 +29,5 @@ export function truncarEtiqueta(texto: string, maxLength = 14): string {
  * produzcan exactamente el mismo string.
  */
 export function formatFechaHora(value: string | number | Date): string {
-  return new Date(value).toLocaleString('es-CO').replace(/\s/g, ' ')
+  return new Date(value).toLocaleString('es-CO', { timeZone: 'America/Bogota' }).replace(/\s/g, ' ')
 }

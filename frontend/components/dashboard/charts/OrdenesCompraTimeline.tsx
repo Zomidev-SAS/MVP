@@ -29,7 +29,7 @@ function formatearFecha(valor: string): string {
   const d = new Date(valor.length === 10 ? `${valor}T12:00:00` : valor)
   if (Number.isNaN(d.getTime())) return '—'
   const conHora = valor.length > 10
-  return d.toLocaleString('es-CO', {
+  return d.toLocaleString('es-CO', { timeZone: 'America/Bogota',
     day: 'numeric',
     month: 'short',
     ...(conHora ? { hour: '2-digit', minute: '2-digit' } : {}),

@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils'
 
 const fecha = (iso: string | null) =>
   iso
-    ? new Date(iso).toLocaleString('es-CO', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
+    ? new Date(iso).toLocaleString('es-CO', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'America/Bogota' })
     : ''
 
 /** Historial de lo que registró esta cuenta, con reenvío del PDF (igual que "Mis formularios" de la app). */

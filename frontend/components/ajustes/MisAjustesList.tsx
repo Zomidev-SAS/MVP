@@ -73,7 +73,7 @@ export function MisAjustesList() {
                     <p className="text-xs text-muted-foreground">{a.motivo_rechazo}</p>
                   )}
                 </TableCell>
-                <TableCell>{new Date(a.created_at).toLocaleDateString('es-CO')}</TableCell>
+                <TableCell>{new Date(a.created_at).toLocaleDateString('es-CO', { timeZone: 'America/Bogota' })}</TableCell>
               </TableRow>
             ))
           )}
