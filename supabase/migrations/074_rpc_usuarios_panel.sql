@@ -1,4 +1,4 @@
--- 058: reemplaza la vista vista_usuarios_panel por una función RPC.
+-- 074 (antes 058, renumerada por colisión con 058_rpc_planta_vehiculos): reemplaza la vista vista_usuarios_panel por una función RPC.
 --
 -- Contexto: el linter de Supabase marcaba la vista como "Security Definer View"
 -- y "Exposed Auth Users". Al aplicar la corrección automática la vista pasó a
