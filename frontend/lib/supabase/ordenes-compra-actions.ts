@@ -946,6 +946,7 @@ export async function registrarRecepcionItem(
 /** Una fila del registro de verificación de una orden (lo que llegó, lo rechazado y quién verificó). */
 export interface VerificacionRegistrada {
   id: number
+  item_id: number | null
   fecha: string
   codigo_producto: string
   descripcion: string | null
@@ -979,6 +980,7 @@ export async function fetchVerificacionesOrden(ordenId: number): Promise<Verific
 
   return (data ?? []).map((r: Record<string, unknown>) => ({
     id: Number(r.id),
+    item_id: r.item_id == null ? null : Number(r.item_id),
     fecha: String(r.created_at),
     codigo_producto: String(r.codigo_producto),
     descripcion: descripcion.get(Number(r.item_id)) ?? null,

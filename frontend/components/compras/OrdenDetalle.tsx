@@ -218,7 +218,12 @@ export function OrdenDetalle({
         {/* Productos y recepción */}
         <section className="space-y-2">
           <h3 className="text-sm font-semibold">Productos y recepción</h3>
-          <RecepcionLineas orden={orden} onActualizado={onRecargar} puedeAsignarCodigo={puedeGestionar} />
+          <RecepcionLineas
+            orden={orden}
+            entregas={verificaciones}
+            onActualizado={onRecargar}
+            puedeAsignarCodigo={puedeGestionar}
+          />
         </section>
 
         {/* Datos de la orden */}
