@@ -137,6 +137,8 @@ const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms))
 function extension(contentType: string) {
   if (contentType === 'image/png') return 'png'
   if (contentType === 'video/quicktime') return 'mov'
+  if (contentType === 'video/webm') return 'webm'
+  if (contentType === 'video/3gpp') return '3gp'
   if (contentType.startsWith('video/')) return 'mp4'
   return 'jpg'
 }
@@ -199,33 +201,27 @@ export function rutaAdjunto(formId: string, adj: Adjunto, contentType: string) {
 }
 
 /* --------- ADJUNTOS EN EL BORRADOR ---------
- * En IndexedDB se guardan los bytes (ArrayBuffer), no el Blob: algunos navegadores
- * (Safari, vistas web) devuelven Blobs ilegibles al recargar la página.
+ * El borrador guarda solo los datos del adjunto; el archivo va aparte
+ * (lib/vehiculos/borrador.ts), escrito una sola vez.
  */
 
-export type AdjuntoGuardado = Omit<Adjunto, 'blob' | 'preview'> & { bytes?: ArrayBuffer; mime?: string }
+export type AdjuntoGuardado = Omit<Adjunto, 'blob' | 'preview'>
 
-const bytesCache = new WeakMap<Blob, ArrayBuffer>()
-
-export async function adjuntoParaBorrador(a: Adjunto): Promise<AdjuntoGuardado> {
-  const { blob, preview: _preview, ...resto } = a
-  void _preview
-  if (!blob) return resto
-  let bytes = bytesCache.get(blob)
-  if (!bytes) {
-    bytes = await blob.arrayBuffer()
-    bytesCache.set(blob, bytes)
-  }
-  return { ...resto, bytes, mime: blob.type }
+export function adjuntoParaBorrador(a: Adjunto): AdjuntoGuardado {
+  return { id: a.id, tipo: a.tipo, url: a.url, nombre: a.nombre }
 }
 
-export function adjuntoDesdeBorrador(g: AdjuntoGuardado & { blob?: Blob }): Adjunto {
-  const { bytes, mime, ...resto } = g
-  if (bytes && bytes.byteLength > 0) {
-    const blob = new Blob([bytes], { type: mime || (g.tipo === 'video' ? 'video/mp4' : 'image/jpeg') })
-    bytesCache.set(blob, bytes)
-    return { ...resto, blob }
-  }
-  // Borrador viejo o sin bytes: si ya estaba subido sirve la URL; si no, se descarta al validar.
-  return { ...resto, blob: undefined }
+/** Tipo de contenido limpio para Storage (sin ";codecs=..."). */
+export function tipoBase(mime: string | undefined, porDefecto: string): string {
+  const t = (mime || '').split(';')[0].trim().toLowerCase()
+  return t || porDefecto
+}
+
+const EXT_VIDEO = /\.(mp4|m4v|mov|qt|webm|3gp|3g2|mkv|avi)$/i
+
+/** Algunos Android entregan el video sin tipo: se reconoce también por la extensión. */
+export function esArchivoVideo(file: File, forzar = false): boolean {
+  if (forzar) return true
+  if (file.type.startsWith('video/')) return true
+  return !file.type && EXT_VIDEO.test(file.name || '')
 }

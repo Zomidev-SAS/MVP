@@ -32,16 +32,16 @@ import {
 } from '@/lib/vehiculos/modelo'
 import {
   ErrorMedia,
-  adjuntoDesdeBorrador,
   adjuntoParaBorrador,
   dataUrlABlob,
   idAleatorio,
   rutaAdjunto,
   subirArchivo,
+  tipoBase,
   type Adjunto,
   type AdjuntoGuardado,
 } from '@/lib/vehiculos/media'
-import { borrarBorrador, guardarBorrador, leerBorrador } from '@/lib/vehiculos/borrador'
+import { borrarArchivo, borrarBorrador, guardarArchivo, guardarBorrador, leerArchivos, leerBorrador } from '@/lib/vehiculos/borrador'
 import {
   autocompletarVin,
   guardarFormularioVehiculo,
@@ -133,6 +133,23 @@ export function FormularioInspeccion({
   // Si el teléfono no deja guardar el borrador (sin espacio o modo privado), se avisa.
   const [avisoBorrador, setAvisoBorrador] = useState(false)
   const esIngreso = modo === 'ingreso'
+  // Archivos ya escritos en el borrador del teléfono (cada uno se escribe una sola vez).
+  const persistidos = useRef(new Set<string>())
+  // Las escrituras al borrador van en fila para que una vieja no pise a una nueva.
+  const cola = useRef<Promise<unknown>>(Promise.resolve())
+  const enCola = useCallback(<T,>(fn: () => Promise<T>): Promise<T> => {
+    const p = cola.current.then(fn, fn)
+    cola.current = p.catch(() => undefined)
+    return p
+  }, [])
+  const descartarBorrador = useCallback(
+    () =>
+      enCola(async () => {
+        await borrarBorrador(ctx.userId, modo)
+        persistidos.current.clear()
+      }),
+    [enCola, ctx.userId, modo]
+  )
 
   const setEstado = useCallback((fn: (prev: Estado) => Estado) => {
     setEstadoRaw((prev) => (prev ? fn(prev) : prev))
@@ -182,15 +199,23 @@ export function FormularioInspeccion({
     let activo = true
     ;(async () => {
       const guardado = await leerBorrador<EstadoGuardado>(ctx.userId, modo)
-      const borrador: Estado | null = guardado
-        ? {
-            ...guardado,
-            // Fotos que no se pudieron recuperar (ni subidas) se descartan y se avisa.
-            adjuntos: (guardado.adjuntos || []).map(adjuntoDesdeBorrador).filter((a) => a.blob || a.url),
-          }
-        : null
-      if (guardado && borrador && borrador.adjuntos.length < (guardado.adjuntos || []).length) {
-        toast.error('Algunas fotos del borrador no se pudieron recuperar. Vuelve a tomarlas.')
+      let borrador: Estado | null = null
+      if (guardado) {
+        const lista = (guardado.adjuntos || []) as (AdjuntoGuardado & { bytes?: ArrayBuffer; mime?: string })[]
+        const archivos = await leerArchivos(ctx.userId, modo, lista.map((a) => a.id))
+        persistidos.current = new Set(archivos.keys())
+        const adjuntos: Adjunto[] = []
+        for (const g of lista) {
+          const { bytes, mime, ...meta } = g
+          // Borradores de la versión anterior traían los bytes dentro del formulario.
+          const blob = archivos.get(g.id) ?? (bytes && bytes.byteLength ? new Blob([bytes], { type: mime || '' }) : undefined)
+          // Fotos que no se pudieron recuperar (ni subidas) se descartan y se avisa.
+          if (blob || meta.url) adjuntos.push({ ...meta, blob })
+        }
+        if (adjuntos.length < lista.length) {
+          toast.error('Algunas fotos o videos del borrador no se pudieron recuperar. Vuelve a tomarlos.')
+        }
+        borrador = { ...guardado, adjuntos }
       }
       if (!activo) return
       if (modo === 'salida' && baseIngresoId && borrador?.form.ingresoId !== baseIngresoId) {
@@ -239,20 +264,40 @@ export function FormularioInspeccion({
   }, [esIngreso, formId, ctx.vistaPrevia, setForm])
 
   // Autoguardado del borrador en el teléfono (incluye fotos y firmas).
+  // Los archivos nuevos se escriben una sola vez; los cambios del formulario solo
+  // reescriben los datos (antes se copiaban todas las fotos y videos en cada tecla).
   useEffect(() => {
     if (!estado) return
     let vigente = true
-    const t = setTimeout(async () => {
-      const adjuntos = await Promise.all(estado.adjuntos.map(adjuntoParaBorrador))
-      if (!vigente) return
-      const ok = await guardarBorrador<EstadoGuardado>(ctx.userId, modo, { ...estado, adjuntos })
-      if (!ok && vigente) setAvisoBorrador(true)
+    const t = setTimeout(() => {
+      void enCola(async () => {
+        if (!vigente) return
+        let ok = true
+        const vivos = new Set<string>()
+        for (const a of estado.adjuntos) {
+          // Lo que ya subió se recupera por su URL: no hace falta guardarlo en el teléfono.
+          if (!a.blob || a.url) continue
+          vivos.add(a.id)
+          if (persistidos.current.has(a.id)) continue
+          if (await guardarArchivo(ctx.userId, modo, a.id, a.blob)) persistidos.current.add(a.id)
+          else ok = false
+        }
+        for (const id of [...persistidos.current]) {
+          if (!vivos.has(id)) {
+            await borrarArchivo(ctx.userId, modo, id)
+            persistidos.current.delete(id)
+          }
+        }
+        const datos: EstadoGuardado = { ...estado, adjuntos: estado.adjuntos.map(adjuntoParaBorrador) }
+        if (!(await guardarBorrador<EstadoGuardado>(ctx.userId, modo, datos))) ok = false
+        if (!ok) setAvisoBorrador(true)
+      })
     }, 600)
     return () => {
       vigente = false
       clearTimeout(t)
     }
-  }, [estado, ctx.userId, modo])
+  }, [estado, ctx.userId, modo, enCola])
 
   useEffect(() => {
     onOcupado(guardando)
@@ -354,7 +399,7 @@ export function FormularioInspeccion({
       const total = e0.adjuntos.length
       const subirUno = async (a: Adjunto) => {
         if (!a.blob) throw new ErrorMedia('Una foto ya no está en el teléfono. Quítala y vuelve a tomarla.')
-        const tipo = a.tipo === 'video' ? a.blob.type || 'video/mp4' : 'image/jpeg'
+        const tipo = a.tipo === 'video' ? tipoBase(a.blob.type, 'video/mp4') : 'image/jpeg'
         const url = await subirArchivo(
           rutaAdjunto(formId, a, tipo),
           a.blob,
@@ -444,7 +489,7 @@ export function FormularioInspeccion({
         throw new ErrorMedia(r.code === 'auth' ? `${r.error} Tus datos siguen guardados en este teléfono.` : r.error)
       }
 
-      await borrarBorrador(ctx.userId, modo)
+      await descartarBorrador()
       setBorradorAviso(false)
       onGuardado({
         id: r.id,
@@ -515,7 +560,7 @@ export function FormularioInspeccion({
             className="shrink-0 font-medium underline"
             onClick={async () => {
               if (!confirm('¿Descartar lo que llevabas y empezar uno nuevo?')) return
-              await borrarBorrador(ctx.userId, modo)
+              await descartarBorrador()
               const nuevo = estadoInicial(ctx, modo, esIngreso ? form.numeroFormulario : 0)
               estadoRef.current = nuevo
               setEstadoRaw(nuevo)

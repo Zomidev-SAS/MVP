@@ -4,7 +4,9 @@ import { useEffect, useRef, useState } from 'react'
 import { Camera, CheckCircle2, Images, Loader2, Trash2, Video, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
-import { ErrorMedia, comprimirFoto, idAleatorio, validarVideo, type Adjunto } from '@/lib/vehiculos/media'
+import { ErrorMedia, comprimirFoto, esArchivoVideo, idAleatorio, validarVideo, type Adjunto } from '@/lib/vehiculos/media'
+import { MAX_VIDEO_BYTES } from '@/lib/vehiculos/modelo'
+import { GrabadorVideo, puedeGrabarEnPagina } from '@/components/vehiculos/GrabadorVideo'
 
 /** Vista previa local de cada adjunto (se libera al quitarlo). */
 function usePreviews(adjuntos: Adjunto[]) {
@@ -61,19 +63,22 @@ export function FotosAdjuntos({
   const galeria = useRef<HTMLInputElement | null>(null)
   const grabar = useRef<HTMLInputElement | null>(null)
   const [procesando, setProcesando] = useState(0)
+  const [grabando, setGrabando] = useState(false)
+  // Si la cámara no abre dentro de la página, el siguiente intento usa la del sistema.
+  const [usarCamaraSistema, setUsarCamaraSistema] = useState(false)
   const previews = usePreviews(adjuntos)
 
   useEffect(() => {
     onProcesando?.(procesando)
   }, [procesando, onProcesando])
 
-  const agregar = async (lista: FileList | null) => {
+  const agregar = async (lista: FileList | null, soloVideo = false) => {
     const files = Array.from(lista ?? [])
     if (!files.length) return
     setProcesando((n) => n + files.length)
     for (const file of files) {
       try {
-        if (file.type.startsWith('video/')) {
+        if (esArchivoVideo(file, soloVideo)) {
           await validarVideo(file)
           const adj: Adjunto = { id: idAleatorio(), tipo: 'video', blob: file, nombre: file.name }
           onCambio((prev) => [...prev, adj])
@@ -90,7 +95,36 @@ export function FotosAdjuntos({
     }
   }
 
-  const input = (ref: React.RefObject<HTMLInputElement | null>, accept: string, opciones: { capture?: boolean; multiple?: boolean }) => (
+  const videoGrabado = (blob: Blob) => {
+    setGrabando(false)
+    if (blob.size > MAX_VIDEO_BYTES) {
+      toast.error('El video quedó muy pesado. Graba uno más corto.')
+      return
+    }
+    const adj: Adjunto = { id: idAleatorio(), tipo: 'video', blob, nombre: 'video-grabado' }
+    onCambio((prev) => [...prev, adj])
+  }
+
+  const sinCamara = (motivo: string) => {
+    setGrabando(false)
+    setUsarCamaraSistema(true)
+    toast.error(
+      motivo === 'permiso'
+        ? 'El navegador no tiene permiso para usar la cámara. Actívalo en los permisos del sitio, o toca "Grabar video" otra vez para usar la cámara del teléfono.'
+        : 'No se pudo grabar aquí. Toca "Grabar video" otra vez para usar la cámara del teléfono.'
+    )
+  }
+
+  const abrirGrabador = () => {
+    if (!usarCamaraSistema && puedeGrabarEnPagina()) setGrabando(true)
+    else grabar.current?.click()
+  }
+
+  const input = (
+    ref: React.RefObject<HTMLInputElement | null>,
+    accept: string,
+    opciones: { capture?: boolean; multiple?: boolean; soloVideo?: boolean }
+  ) => (
     <input
       ref={ref}
       type="file"
@@ -99,7 +133,7 @@ export function FotosAdjuntos({
       {...(opciones.capture ? { capture: 'environment' as const } : {})}
       className="hidden"
       onChange={(e) => {
-        void agregar(e.target.files)
+        void agregar(e.target.files, opciones.soloVideo)
         e.target.value = ''
       }}
     />
@@ -112,7 +146,8 @@ export function FotosAdjuntos({
     <div className="space-y-3">
       {input(camara, 'image/*', { capture: true })}
       {input(galeria, 'image/*,video/*', { multiple: true })}
-      {input(grabar, 'video/*', { capture: true })}
+      {input(grabar, 'video/*', { capture: true, soloVideo: true })}
+      {grabando ? <GrabadorVideo onListo={videoGrabado} onCerrar={() => setGrabando(false)} onSinCamara={sinCamara} /> : null}
       <div className="grid grid-cols-3 gap-2">
         <Button type="button" variant="outline" className="h-14 flex-col gap-1 text-xs" disabled={deshabilitado} onClick={() => camara.current?.click()}>
           <Camera className="size-5" /> Tomar foto
@@ -120,7 +155,7 @@ export function FotosAdjuntos({
         <Button type="button" variant="outline" className="h-14 flex-col gap-1 text-xs" disabled={deshabilitado} onClick={() => galeria.current?.click()}>
           <Images className="size-5" /> Galería
         </Button>
-        <Button type="button" variant="outline" className="h-14 flex-col gap-1 text-xs" disabled={deshabilitado} onClick={() => grabar.current?.click()}>
+        <Button type="button" variant="outline" className="h-14 flex-col gap-1 text-xs" disabled={deshabilitado} onClick={abrirGrabador}>
           <Video className="size-5" /> Grabar video
         </Button>
       </div>
