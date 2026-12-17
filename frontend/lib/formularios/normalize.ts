@@ -30,9 +30,24 @@ export function normalizarFormulario(row: Record<string, unknown>): FormularioLi
   return { id, tipo, data, rawData, dbColumns, created_at }
 }
 
+/** La app numera los formularios de prueba desde aquí (TEST_FORM_NUMBER_MIN en vehiculosapp). */
+const NUMERO_MINIMO_PRUEBA = 900001
+
+/** Formularios de QA de la app (esPrueba o numeración de prueba): no se muestran en el panel. */
+export function esFormularioDePrueba(fila: FormularioListado): boolean {
+  const marcado = fila.rawData.esPrueba
+  if (marcado === true || marcado === 'true') return true
+  const numero = Number(
+    fila.rawData.numeroFormulario ?? fila.dbColumns.numero_formulario ?? fila.dbColumns.numeroformulario
+  )
+  return Number.isFinite(numero) && numero >= NUMERO_MINIMO_PRUEBA
+}
+
 export function normalizarFormularios(data: unknown): FormularioListado[] {
   if (!Array.isArray(data)) return []
-  return data.map((row) => normalizarFormulario(row as Record<string, unknown>))
+  return data
+    .map((row) => normalizarFormulario(row as Record<string, unknown>))
+    .filter((fila) => !esFormularioDePrueba(fila))
 }
 
 export function filtrarYOrdenarFormularios(
