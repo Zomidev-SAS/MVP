@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { ChevronRight, Search, Truck } from 'lucide-react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
+import { estadoDocumentos, etiquetaTipo } from '@/lib/proveedores/registro'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
@@ -301,6 +302,12 @@ function ProveedorFilaTabla({
               <span className="block font-medium [overflow-wrap:anywhere]">{proveedor.nombre}</span>
               <span className="block text-xs tabular-nums text-muted-foreground">{proveedor.nit}</span>
             </span>
+            {proveedor.tipo && (
+              <Badge variant="secondary" title={etiquetaTipo(proveedor.tipo)}>
+                {proveedor.tipo}
+              </Badge>
+            )}
+            {proveedor.antecedentes_ok === false && <Badge variant="destructive">Rechazado</Badge>}
             {!proveedor.activo && <Badge variant="outline">Inactivo</Badge>}
           </button>
         </TableCell>
@@ -352,6 +359,33 @@ function ProveedorFilaTabla({
               <Dato etiqueta="Teléfono" valor={proveedor.telefono} />
               <Dato etiqueta="Contacto" valor={proveedor.contacto} />
               <Dato etiqueta="Origen" valor={ETIQUETA_ORIGEN[proveedor.origen]} />
+              <Dato etiqueta="Tipo" valor={etiquetaTipo(proveedor.tipo)} />
+              <Dato etiqueta="Producto o servicio" valor={proveedor.producto_servicio ?? null} />
+              <Dato etiqueta="Ciudad" valor={proveedor.ciudad ?? null} />
+              <Dato etiqueta="Representante legal" valor={proveedor.representante_legal ?? null} />
+              <div className="sm:col-span-2 lg:col-span-4">
+                <dt className="text-xs text-muted-foreground">Registro (documentos y antecedentes)</dt>
+                <dd className="text-sm">
+                  {(() => {
+                    const estado = estadoDocumentos(proveedor.tipo_persona, proveedor.documentos)
+                    const partes: string[] = []
+                    partes.push(
+                      estado.faltantes.length === 0
+                        ? 'Documentos completos'
+                        : `Faltan: ${estado.faltantes.join(', ')}`
+                    )
+                    partes.push(...estado.avisos)
+                    partes.push(
+                      proveedor.antecedentes_ok == null
+                        ? 'Antecedentes sin revisar'
+                        : proveedor.antecedentes_ok
+                          ? `Sin antecedentes${proveedor.antecedentes_revisados_at ? ` (consulta ${proveedor.antecedentes_revisados_at})` : ''}`
+                          : 'Con antecedentes fiscales: proveedor rechazado'
+                    )
+                    return partes.join(' · ')
+                  })()}
+                </dd>
+              </div>
               {proveedor.notas && (
                 <div className="sm:col-span-2 lg:col-span-4">
                   <dt className="text-xs text-muted-foreground">Notas</dt>

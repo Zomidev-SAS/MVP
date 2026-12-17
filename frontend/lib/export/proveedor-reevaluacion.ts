@@ -1,4 +1,5 @@
 import { jsPDF } from 'jspdf'
+import { CRITERIOS_FACP02 } from '@/lib/proveedores/procedimiento'
 import autoTable from 'jspdf-autotable'
 import { descargarCsv, generarCsv } from '@/lib/export/csv'
 import {
@@ -39,10 +40,21 @@ export function descargarCsvReevaluacion(
       ['Proveedor', proveedor.nombre],
       ['NIT', proveedor.nit],
       ['Año evaluado', reevaluacion.anio],
-      ['Cumplimiento %', numeroCsv(reevaluacion.porcentaje)],
-      ['Umbral %', numeroCsv(reevaluacion.umbral)],
+      ...(d.criterios
+        ? [
+            ['Formato', 'FACP-02 Evaluación y reevaluación de proveedores'],
+            ...CRITERIOS_FACP02.map((c) => [`${c.factor}: ${c.texto}`, d.criterios?.[c.clave] ?? '']),
+            ['Puntaje total', `${numeroCsv(reevaluacion.porcentaje)} / 100`],
+            ['Clasificación', d.clasificacion ?? ''],
+            ['Acción a seguir', d.accion ?? ''],
+            ['Cumplimiento del control de compras %', numeroCsv(d.cumplimiento ?? null)],
+          ]
+        : [
+            ['Cumplimiento %', numeroCsv(reevaluacion.porcentaje)],
+            ['Umbral %', numeroCsv(reevaluacion.umbral)],
+          ]),
       ['Decisión', ETIQUETA_RESULTADO[reevaluacion.resultado]],
-      ['Motivo', reevaluacion.motivo ?? ''],
+      ['Observaciones y plan de acción', reevaluacion.motivo ?? ''],
       ['Órdenes calificadas', `${d.calificadas} de ${d.total}`],
       ['Entregas con retraso', d.conRetraso],
       ['Días de retraso promedio', numeroCsv(d.diasRetrasoPromedio)],
@@ -77,20 +89,43 @@ export function descargarPdfReevaluacion(
 
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(24)
-  doc.text(porcentajeTexto(reevaluacion.porcentaje), margen, y + 6)
+  doc.text(
+    d.criterios ? `${numeroCsv(reevaluacion.porcentaje)} / 100` : porcentajeTexto(reevaluacion.porcentaje),
+    margen,
+    y + 6
+  )
   doc.setFontSize(12)
-  doc.text(ETIQUETA_RESULTADO[reevaluacion.resultado].toUpperCase(), margen + 60, y + 6)
+  doc.text(
+    (d.clasificacion ? `${d.clasificacion} · ` : '') + ETIQUETA_RESULTADO[reevaluacion.resultado].toUpperCase(),
+    margen + 60,
+    y + 6
+  )
   doc.setFont('helvetica', 'normal')
   doc.setFontSize(9)
   doc.setTextColor(110)
   doc.text(
-    `Cumplimiento del año · umbral ${numeroCsv(reevaluacion.umbral)} % · ` +
-      `${reevaluacion.porcentaje >= reevaluacion.umbral ? 'aprueba' : 'no alcanza el umbral'}`,
+    d.criterios
+      ? `Formato FACP-02 · ${d.accion ?? ''}`
+      : `Cumplimiento del año · umbral ${numeroCsv(reevaluacion.umbral)} % · ` +
+          `${reevaluacion.porcentaje >= reevaluacion.umbral ? 'aprueba' : 'no alcanza el umbral'}`,
     margen,
-    y + 12
+    y + 12,
+    { maxWidth: ancho }
   )
   doc.setTextColor(0)
   y += 20
+
+  if (d.criterios) {
+    autoTable(doc, {
+      startY: y,
+      head: [['Factor', 'Parámetro', 'Puntaje (1 a 10)']],
+      body: CRITERIOS_FACP02.map((c) => [c.factor, c.texto, String(d.criterios?.[c.clave] ?? '')]),
+      styles: { fontSize: 8 },
+      headStyles: { fillColor: [196, 30, 46] },
+      margin: { left: margen, right: margen },
+    })
+    y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 6
+  }
 
   const lineas = [
     `${d.calificadas} de ${d.total} órdenes calificadas en ${reevaluacion.anio}.`,
@@ -109,7 +144,7 @@ export function descargarPdfReevaluacion(
   if (reevaluacion.motivo) {
     doc.setFont('helvetica', 'bold')
     doc.setFontSize(10)
-    doc.text('Motivo de la decisión', margen, y)
+    doc.text('Observaciones y plan de acción', margen, y)
     doc.setFont('helvetica', 'normal')
     y = parrafos(doc, [reevaluacion.motivo], margen, y + 5, ancho) + 2
   }

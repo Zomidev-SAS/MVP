@@ -12,6 +12,8 @@ export const candidatoSchema = z
     tiempo_entrega_dias: z.number().min(0, 'Los días no pueden ser negativos').nullable(),
     calidad: z.enum(CALIDADES).nullable(),
     observaciones: z.string().trim().max(1000),
+    /** Antecedentes fiscales (Contraloría / Procuraduría): 'con' rechaza al proveedor. */
+    antecedentes: z.enum(['sin', 'con']).nullable(),
   })
   .refine((c) => c.proveedor_id != null || c.nombre_nuevo.length > 0, {
     message: 'Elige un proveedor o escribe el nombre del nuevo',
@@ -26,6 +28,8 @@ export const guardarSeleccionSchema = z
     titulo: z.string().trim().min(1, 'Ponle un título a la evaluación').max(200),
     necesidad: z.string().trim().max(2000),
     estado: z.enum(ESTADOS_SELECCION),
+    /** Tipo de proveedor que se selecciona: A y B piden 3 cotizaciones; C, 2. */
+    tipo_proveedor: z.enum(['A', 'B', 'C']).nullable(),
     /** Índice del candidato elegido dentro de la lista, o null si aún no se decide. */
     elegido: z.number().int().min(0).nullable(),
     conclusion: z.string().trim().max(4000),
@@ -53,6 +57,7 @@ export interface Candidato {
   calidad: Calidad | null
   observaciones: string | null
   orden: number
+  antecedentes?: 'sin' | 'con' | null
 }
 
 export interface Seleccion {
@@ -63,6 +68,7 @@ export interface Seleccion {
   proveedor_elegido_id: number | null
   nombre_elegido: string | null
   conclusion: string | null
+  tipo_proveedor?: 'A' | 'B' | 'C' | null
   creado_por_nombre: string | null
   created_at: string
   updated_at: string

@@ -1,4 +1,5 @@
 import { CONFIG_DESEMPENO_DEFAULT, type ConfigDesempeno } from '@/lib/proveedores/desempeno'
+import { CONFIG_PROCEDIMIENTO_DEFAULT, type ConfigProcedimiento } from '@/lib/proveedores/procedimiento'
 import type { createClient } from '@/lib/supabase/server'
 
 type Cliente = Awaited<ReturnType<typeof createClient>>
@@ -52,5 +53,39 @@ export function configAColumnas(config: ConfigDesempeno): FilaConfig {
     proveedor_peso_tiempo: config.pesos.tiempo,
     proveedor_penalizacion_dia: config.penalizacionDia,
     proveedor_penalizacion_devolucion: config.penalizacionDevolucion,
+  }
+}
+
+const COLUMNAS_PROCEDIMIENTO =
+  'proveedor_seleccion_aprobado, proveedor_seleccion_contingencia, proveedor_reev_excelente, proveedor_reev_bueno, proveedor_reev_regular'
+
+/** Umbrales del procedimiento (selección y reevaluación); los del procedimiento si falta la 084. */
+export async function leerConfigProcedimiento(supabase: Cliente): Promise<ConfigProcedimiento> {
+  const { data, error } = await supabase
+    .from('config_app')
+    .select(COLUMNAS_PROCEDIMIENTO)
+    .eq('id', 1)
+    .maybeSingle()
+  if (error || !data) {
+    if (error && error.code !== '42703') console.error('Failed to load procedimiento config:', error)
+    return CONFIG_PROCEDIMIENTO_DEFAULT
+  }
+  const f = data as unknown as Record<string, number>
+  return {
+    seleccionAprobado: Number(f.proveedor_seleccion_aprobado),
+    seleccionContingencia: Number(f.proveedor_seleccion_contingencia),
+    reevExcelente: Number(f.proveedor_reev_excelente),
+    reevBueno: Number(f.proveedor_reev_bueno),
+    reevRegular: Number(f.proveedor_reev_regular),
+  }
+}
+
+export function procedimientoAColumnas(config: ConfigProcedimiento): Record<string, number> {
+  return {
+    proveedor_seleccion_aprobado: Math.round(config.seleccionAprobado),
+    proveedor_seleccion_contingencia: Math.round(config.seleccionContingencia),
+    proveedor_reev_excelente: Math.round(config.reevExcelente),
+    proveedor_reev_bueno: Math.round(config.reevBueno),
+    proveedor_reev_regular: Math.round(config.reevRegular),
   }
 }

@@ -815,14 +815,32 @@ export async function reintentarEnvioSiigo(
  * Parciales por número: suma lo que llegó ahora a la cantidad recibida de la
  * línea y registra la fecha. Pedidas 100, llegan 50 → recibida 50, restan 50.
  */
+/** Datos de la verificación al recibir (formato Verificación de MP - Productos). */
+export interface VerificacionRecepcion {
+  /** Unidades que no pasan la verificación y se devuelven al proveedor. */
+  rechazadas?: number
+  numeroFactura?: string
+  observacion?: string
+}
+
 export async function registrarRecepcionItem(
   ordenId: number,
   itemId: number,
-  cantidadLlegada: number
+  cantidadLlegada: number,
+  verificacion: VerificacionRecepcion = {}
 ): Promise<OrdenCompraResultado> {
+  const rechazadas = Number(verificacion.rechazadas ?? 0)
   if (!Number.isFinite(cantidadLlegada) || cantidadLlegada <= 0) {
-    return { ok: false, error: 'Indica una cantidad mayor a cero.' }
+    return { ok: false, error: 'Indica cuántas unidades llegaron.' }
   }
+  if (!Number.isFinite(rechazadas) || rechazadas < 0 || rechazadas > cantidadLlegada) {
+    return { ok: false, error: 'Las rechazadas no pueden ser más que las que llegaron.' }
+  }
+  if (rechazadas > 0 && !verificacion.observacion?.trim()) {
+    return { ok: false, error: 'Escribe por qué se rechazan (causa de la devolución).' }
+  }
+  // Solo lo que pasa la verificación entra como recibido; lo rechazado se devuelve.
+  const aceptadas = cantidadLlegada - rechazadas
 
   if (isDevBypassActive()) {
     const orden = getDevPreviewOrdenById(ordenId)
@@ -830,7 +848,7 @@ export async function registrarRecepcionItem(
     if (!orden || !item || orden.estado !== 'en_curso') {
       return { ok: false, error: 'Esta orden ya no admite recepciones.' }
     }
-    const total = Number(item.cantidad_recibida ?? 0) + cantidadLlegada
+    const total = Number(item.cantidad_recibida ?? 0) + aceptadas
     if (total > Number(item.cantidad)) {
       return { ok: false, error: `Supera lo pedido (faltan ${Number(item.cantidad) - Number(item.cantidad_recibida ?? 0)}).` }
     }
@@ -859,7 +877,7 @@ export async function registrarRecepcionItem(
 
   const { data: item } = await supabase
     .from('orden_compra_items')
-    .select('cantidad, cantidad_recibida')
+    .select('cantidad, cantidad_recibida, codigo_producto')
     .eq('id', itemId)
     .eq('orden_id', ordenId)
     .maybeSingle()
@@ -867,39 +885,109 @@ export async function registrarRecepcionItem(
 
   const pedida = Number(item.cantidad)
   const previa = Number(item.cantidad_recibida ?? 0)
-  const total = previa + cantidadLlegada
+  const total = previa + aceptadas
   if (total > pedida) {
     return { ok: false, error: `Supera lo pedido (faltan ${pedida - previa}).` }
   }
 
   const ahora = new Date().toISOString()
-  const { data: actualizadas, error } = await supabase
-    .from('orden_compra_items')
-    .update({ cantidad_recibida: total, cantidad_recibida_at: ahora })
-    .eq('id', itemId)
-    .select('id, codigo_producto')
-  if (error) {
-    console.error('Failed to register reception:', error)
-    return { ok: false, error: 'No se pudo registrar la recepción.' }
-  }
-  // RLS no devuelve error cuando no deja actualizar: simplemente no toca filas.
-  if (!actualizadas || actualizadas.length === 0) {
-    return { ok: false, error: 'No tienes permiso para registrar recepciones en esta orden.' }
+  if (aceptadas > 0) {
+    const { data: actualizadas, error } = await supabase
+      .from('orden_compra_items')
+      .update({ cantidad_recibida: total, cantidad_recibida_at: ahora })
+      .eq('id', itemId)
+      .select('id')
+    if (error) {
+      console.error('Failed to register reception:', error)
+      return { ok: false, error: 'No se pudo registrar la recepción.' }
+    }
+    // RLS no devuelve error cuando no deja actualizar: simplemente no toca filas.
+    if (!actualizadas || actualizadas.length === 0) {
+      return { ok: false, error: 'No tienes permiso para registrar recepciones en esta orden.' }
+    }
   }
 
-  const { error: eventoError } = await supabase.from('orden_compra_recepciones').insert({
+  // Quién verificó: el nombre de la firma o el usuario.
+  const { data: perfil } = await supabase
+    .from('profiles')
+    .select('nombre, firma_nombre')
+    .eq('id', user.id)
+    .maybeSingle()
+  const verifico = (perfil?.firma_nombre as string | null)?.trim() || (perfil?.nombre as string | null) || null
+
+  const evento = {
     orden_id: ordenId,
     item_id: itemId,
-    codigo_producto: actualizadas[0].codigo_producto,
-    cantidad: cantidadLlegada,
+    codigo_producto: item.codigo_producto as string,
+    cantidad: aceptadas,
     acumulada: total,
     pedida,
     creado_por: user.id,
-  })
+  }
+  const conVerificacion = {
+    ...evento,
+    cantidad_rechazada: rechazadas,
+    numero_factura: verificacion.numeroFactura?.trim() || null,
+    observacion: verificacion.observacion?.trim() || null,
+    verifico_nombre: verifico,
+  }
+  let { error: eventoError } = await supabase.from('orden_compra_recepciones').insert(conVerificacion)
+  if (eventoError?.code === '42703' || eventoError?.code === 'PGRST204') {
+    // Sin la migración 084 todavía: se guarda la recepción sin los datos de verificación.
+    if (aceptadas === 0) return { ok: false, error: 'Para registrar rechazos falta aplicar la migración 084.' }
+    ;({ error: eventoError } = await supabase.from('orden_compra_recepciones').insert(evento))
+  }
   if (eventoError) console.error('Failed to insert orden_compra_recepciones:', eventoError)
 
   await supabase.from('ordenes_compra').update({ updated_at: ahora }).eq('id', ordenId)
   return { ok: true }
+}
+
+/** Una fila del registro de verificación de una orden (lo que llegó, lo rechazado y quién verificó). */
+export interface VerificacionRegistrada {
+  id: number
+  fecha: string
+  codigo_producto: string
+  descripcion: string | null
+  aceptadas: number
+  rechazadas: number
+  numero_factura: string | null
+  observacion: string | null
+  verifico: string | null
+}
+
+export async function fetchVerificacionesOrden(ordenId: number): Promise<VerificacionRegistrada[]> {
+  if (isDevBypassActive()) return []
+  const user = await getSessionUser()
+  if (!user) return []
+
+  const supabase = await createClient()
+  const { data, error } = await supabase
+    .from('orden_compra_recepciones')
+    .select('*')
+    .eq('orden_id', ordenId)
+    .order('created_at', { ascending: true })
+  if (error) {
+    console.error('Failed to load OC verifications:', error)
+    return []
+  }
+  const { data: items } = await supabase
+    .from('orden_compra_items')
+    .select('id, descripcion')
+    .eq('orden_id', ordenId)
+  const descripcion = new Map((items ?? []).map((i) => [Number(i.id), (i.descripcion as string | null) ?? null]))
+
+  return (data ?? []).map((r: Record<string, unknown>) => ({
+    id: Number(r.id),
+    fecha: String(r.created_at),
+    codigo_producto: String(r.codigo_producto),
+    descripcion: descripcion.get(Number(r.item_id)) ?? null,
+    aceptadas: Number(r.cantidad ?? 0),
+    rechazadas: Number(r.cantidad_rechazada ?? 0),
+    numero_factura: (r.numero_factura as string | null) ?? null,
+    observacion: (r.observacion as string | null) ?? null,
+    verifico: (r.verifico_nombre as string | null) ?? null,
+  }))
 }
 
 // ---------------------------------------------------------------------------

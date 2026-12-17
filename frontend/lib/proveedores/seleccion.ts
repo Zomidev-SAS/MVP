@@ -4,6 +4,8 @@ export interface CandidatoComparable {
   precio: number | null
   tiempo_entrega_dias: number | null
   calidad: Calidad | null
+  /** Con antecedentes fiscales: se califica pero nunca se recomienda. */
+  rechazado?: boolean
 }
 
 export interface PuntajeCandidato {
@@ -52,7 +54,7 @@ export function compararCandidatos(candidatos: CandidatoComparable[]): Comparaci
 
   let recomendado: number | null = null
   puntajes.forEach((p, i) => {
-    if (p.global == null) return
+    if (p.global == null || candidatos[i].rechazado) return
     if (recomendado == null) {
       recomendado = i
       return

@@ -15,6 +15,12 @@ import { descargarCsvSeleccion, descargarPdfSeleccion } from '@/lib/export/prove
 import { CALIDADES, ETIQUETA_CALIDAD, type Calidad } from '@/lib/proveedores/desempeno'
 import { calidadDeIndice, compararCandidatos } from '@/lib/proveedores/seleccion'
 import {
+  ETIQUETA_RESULTADO_SELECCION,
+  resultadoSeleccion,
+  type ConfigProcedimiento,
+} from '@/lib/proveedores/procedimiento'
+import { TIPOS_PROVEEDOR, cotizacionesMinimas } from '@/lib/proveedores/registro'
+import {
   eliminarSeleccion,
   fetchReferenciaProveedor,
   guardarSeleccion,
@@ -43,6 +49,7 @@ interface CandidatoForm {
   calidad: Calidad | null
   observaciones: string
   referencia: string | null
+  antecedentes: 'sin' | 'con' | null
 }
 
 function candidatoVacio(clave: string): CandidatoForm {
@@ -56,6 +63,7 @@ function candidatoVacio(clave: string): CandidatoForm {
     calidad: null,
     observaciones: '',
     referencia: null,
+    antecedentes: null,
   }
 }
 
@@ -73,6 +81,7 @@ function estadoInicial(seleccion: Seleccion | null): { lista: CandidatoForm[]; e
       tiempo: c.tiempo_entrega_dias == null ? '' : String(c.tiempo_entrega_dias),
       calidad: c.calidad,
       observaciones: c.observaciones ?? '',
+      antecedentes: c.antecedentes ?? null,
       referencia: null,
     })
   )
@@ -99,13 +108,16 @@ interface SeleccionEditorProps {
   seleccion: Seleccion | null
   proveedores: ProveedorFila[]
   puedeEliminar: boolean
+  /** Umbrales del procedimiento (70 % aprobado, 40 % contingencia por defecto). */
+  config: ConfigProcedimiento
 }
 
-export function SeleccionEditor({ seleccion, proveedores, puedeEliminar }: SeleccionEditorProps) {
+export function SeleccionEditor({ seleccion, proveedores, puedeEliminar, config }: SeleccionEditorProps) {
   const router = useRouter()
   const [titulo, setTitulo] = useState(seleccion?.titulo ?? '')
   const [necesidad, setNecesidad] = useState(seleccion?.necesidad ?? '')
   const [conclusion, setConclusion] = useState(seleccion?.conclusion ?? '')
+  const [tipoProveedor, setTipoProveedor] = useState<'' | 'A' | 'B' | 'C'>(seleccion?.tipo_proveedor ?? '')
   const [inicial] = useState(() => estadoInicial(seleccion))
   const [candidatos, setCandidatos] = useState<CandidatoForm[]>(inicial.lista)
   const [elegidaClave, setElegidaClave] = useState<string | null>(inicial.elegida)
@@ -126,8 +138,13 @@ export function SeleccionEditor({ seleccion, proveedores, puedeEliminar }: Selec
     precio: aNumero(c.precio),
     tiempo_entrega_dias: aNumero(c.tiempo),
     calidad: c.calidad,
+    rechazado: c.antecedentes === 'con',
   }))
   const comparacion = compararCandidatos(comparables)
+  const minimoCotizaciones = cotizacionesMinimas(tipoProveedor || null)
+  const resultados = comparacion.puntajes.map((p, i) =>
+    resultadoSeleccion(p.global, candidatos[i].antecedentes === 'con', config)
+  )
 
   function actualizar(clave: string, cambio: (c: CandidatoForm) => CandidatoForm) {
     setCandidatos((lista) => lista.map((c) => (c.clave === clave ? cambio(c) : c)))
@@ -176,6 +193,7 @@ export function SeleccionEditor({ seleccion, proveedores, puedeEliminar }: Selec
       titulo,
       necesidad,
       estado,
+      tipo_proveedor: tipoProveedor || null,
       elegido,
       conclusion,
       candidatos: candidatos.map((c) => ({
@@ -185,6 +203,7 @@ export function SeleccionEditor({ seleccion, proveedores, puedeEliminar }: Selec
         tiempo_entrega_dias: aNumero(c.tiempo),
         calidad: c.calidad,
         observaciones: c.observaciones,
+        antecedentes: c.antecedentes,
       })),
     }
     const validado = guardarSeleccionSchema.safeParse(entrada)
@@ -254,6 +273,27 @@ export function SeleccionEditor({ seleccion, proveedores, puedeEliminar }: Selec
           {seleccion && ` ${seleccion.estado === 'decidida' ? 'Decidida' : 'En borrador'}.`}
         </p>
       </div>
+
+      <section className="max-w-3xl space-y-1.5">
+        <Label htmlFor="tipo-seleccion">Tipo de proveedor que se selecciona</Label>
+        <select
+          id="tipo-seleccion"
+          className={cn(SELECT_CLASS, 'max-w-xs')}
+          value={tipoProveedor}
+          onChange={(e) => setTipoProveedor(e.target.value as '' | 'A' | 'B' | 'C')}
+        >
+          <option value="">Sin indicar (se piden 3 cotizaciones)</option>
+          {TIPOS_PROVEEDOR.map((t) => (
+            <option key={t.valor} value={t.valor}>
+              {t.etiqueta}
+            </option>
+          ))}
+        </select>
+        <p className={cn('text-xs', candidatos.length < minimoCotizaciones ? 'text-destructive' : 'text-muted-foreground')}>
+          El procedimiento pide {minimoCotizaciones} cotizaciones para este tipo; hay {candidatos.length}.
+          {' '}Aprobado desde {config.seleccionAprobado} % (entra al listado), contingencia desde {config.seleccionContingencia} %.
+        </p>
+      </section>
 
       <section className="grid max-w-3xl gap-4 sm:grid-cols-[1fr_1.4fr]">
         <div className="space-y-1.5">
@@ -403,6 +443,26 @@ export function SeleccionEditor({ seleccion, proveedores, puedeEliminar }: Selec
                 </div>
               </div>
 
+              <div className="space-y-1">
+                <Label htmlFor={`antecedentes-${c.clave}`} className="text-xs font-normal text-muted-foreground">
+                  Antecedentes (Contraloría / Procuraduría)
+                </Label>
+                <select
+                  id={`antecedentes-${c.clave}`}
+                  className={cn(SELECT_CLASS, 'max-w-xs')}
+                  value={c.antecedentes ?? ''}
+                  onChange={(e) =>
+                    actualizar(c.clave, (actual) => ({
+                      ...actual,
+                      antecedentes: e.target.value === '' ? null : (e.target.value as 'sin' | 'con'),
+                    }))
+                  }
+                >
+                  <option value="">Sin revisar</option>
+                  <option value="sin">Sin antecedentes</option>
+                  <option value="con">Con antecedentes: rechazado</option>
+                </select>
+              </div>
               <Input
                 value={c.observaciones}
                 onChange={(e) =>
@@ -480,6 +540,21 @@ export function SeleccionEditor({ seleccion, proveedores, puedeEliminar }: Selec
                   </TableCell>
                 ))}
               </TableRow>
+              <TableRow>
+                <TableCell className="font-medium">Resultado</TableCell>
+                {resultados.map((r, i) => (
+                  <TableCell
+                    key={candidatos[i].clave}
+                    className={cn(
+                      'whitespace-normal text-sm',
+                      (r === 'no_aprobado' || r === 'rechazado') && 'text-destructive',
+                      r === 'aprobado' && 'font-medium'
+                    )}
+                  >
+                    {r ? ETIQUETA_RESULTADO_SELECCION[r] : <span className="text-muted-foreground">—</span>}
+                  </TableCell>
+                ))}
+              </TableRow>
               <TableRow className="hover:bg-transparent">
                 <TableCell className="font-medium">Proveedor elegido</TableCell>
                 {candidatos.map((c, i) => (
@@ -502,7 +577,8 @@ export function SeleccionEditor({ seleccion, proveedores, puedeEliminar }: Selec
         </div>
         <p className="text-xs text-muted-foreground">
           Precio y tiempo se califican en proporción al mejor (que vale 100); la calidad vale 100 si es Bien,
-          50 si es Regular y 0 si es Mal. La recomendación es orientativa: la decisión la toma quien evalúa.
+          50 si es Regular y 0 si es Mal. Con antecedentes fiscales el proveedor queda rechazado. La
+          recomendación es orientativa: la decisión la toma quien evalúa.
         </p>
       </section>
 
