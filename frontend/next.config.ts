@@ -23,7 +23,7 @@ const nextConfig: NextConfig = {
             // connect-src incluye Azure Blob porque el módulo de archivos sube
             // directo desde el navegador (PUT a la URL SAS); sin esto el fetch
             // se bloquea y sale "No se pudo subir el archivo. Revisa tu conexión".
-            value: `default-src 'self'; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.blob.core.windows.net; script-src 'self' 'unsafe-inline'${process.env.NODE_ENV !== 'production' ? " 'unsafe-eval'" : ''}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:;`,
+            value: `default-src 'self'; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.blob.core.windows.net; script-src 'self' 'unsafe-inline'${process.env.NODE_ENV !== 'production' ? " 'unsafe-eval'" : ''}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:;`,
           },
         ],
       },

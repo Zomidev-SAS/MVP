@@ -20,6 +20,12 @@ export function parsearFecha(valor: unknown): Date | null {
     return new Date(Number(y), Number(m) - 1, Number(d), 12, 0, 0)
   }
 
+  // Timestamps ISO con hora (p. ej. timestamptz de Postgres: 2026-10-17T12:26:07.479+00:00).
+  if (/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(texto)) {
+    const iso = new Date(texto)
+    return Number.isNaN(iso.getTime()) ? null : iso
+  }
+
   const dmy = texto.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/)
   if (dmy) {
     const [, d, m, y] = dmy
