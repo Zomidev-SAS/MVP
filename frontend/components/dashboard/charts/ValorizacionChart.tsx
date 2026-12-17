@@ -13,7 +13,7 @@ const chartConfig = {
 } satisfies ChartConfig
 
 const formatoCop = new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 })
-const formatoFecha = new Intl.DateTimeFormat('es-CO', { day: '2-digit', month: 'short' })
+const formatoFecha = new Intl.DateTimeFormat('es-CO', { timeZone: 'America/Bogota', day: '2-digit', month: 'short' })
 
 export function ValorizacionChart({ data }: { data: ValorizacionPunto[] | null }) {
   if (!data || data.length === 0) {

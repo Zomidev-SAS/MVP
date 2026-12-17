@@ -13,7 +13,7 @@ import type { OrdenCompra } from '@/lib/types/orden-compra'
 function formatearFirma(iso: string): string {
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return ''
-  return d.toLocaleString('es-CO', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+  return d.toLocaleString('es-CO', { timeZone: 'America/Bogota', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 }
 
 interface DocumentoOcProps {

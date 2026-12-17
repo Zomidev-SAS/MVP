@@ -101,7 +101,7 @@ export function HeaderMessages({
                         {m.titulo}
                       </p>
                       <p className="text-xs text-muted-foreground">
-                        {new Date(m.created_at).toLocaleDateString('es-CO')}
+                        {new Date(m.created_at).toLocaleDateString('es-CO', { timeZone: 'America/Bogota' })}
                         {m.rol_destino ? ` · ${m.rol_destino}` : ' · Todos'}
                       </p>
                     </div>

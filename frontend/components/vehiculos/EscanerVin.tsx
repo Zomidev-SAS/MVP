@@ -65,7 +65,13 @@ function VistaCamara({ onCerrar, onVin }: { onCerrar: () => void; onVin: (vin: s
     let stream: MediaStream | null = null
     let timer: ReturnType<typeof setTimeout> | null = null
     let activo = true
-    const detector = new Ctor({ formats: ['code_39', 'code_128', 'data_matrix', 'qr_code', 'pdf417'] })
+    let detector: Detector
+    try {
+      detector = new Ctor({ formats: ['code_39', 'code_128', 'data_matrix', 'qr_code', 'pdf417'] })
+    } catch {
+      // Algún formato no existe en este teléfono: se usan todos los que sí tiene.
+      detector = new Ctor()
+    }
 
     const buscar = async () => {
       if (!activo || !video.current) return
@@ -100,7 +106,16 @@ function VistaCamara({ onCerrar, onVin }: { onCerrar: () => void; onVin: (vin: s
         }
         void buscar()
       })
-      .catch(() => setError('No se pudo abrir la cámara. Revisa el permiso o escribe el VIN a mano.'))
+      .catch((e: unknown) => {
+        const nombre = e instanceof DOMException ? e.name : ''
+        setError(
+          nombre === 'NotAllowedError' || nombre === 'SecurityError'
+            ? 'El navegador no tiene permiso para usar la cámara. Actívalo en el candado junto a la dirección (Permisos → Cámara) o escribe el VIN a mano.'
+            : nombre === 'NotReadableError'
+              ? 'Otra aplicación está usando la cámara. Ciérrala e intenta de nuevo, o escribe el VIN a mano.'
+              : 'No se pudo abrir la cámara. Escribe el VIN a mano.'
+        )
+      })
 
     return () => {
       activo = false

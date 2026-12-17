@@ -100,7 +100,7 @@ export function MovementsTable({ puedeVerCostos }: { puedeVerCostos: boolean }) 
                   onClick={() => handleRowClick(item)}
                   className="cursor-pointer hover:bg-accent"
                 >
-                  <TableCell>{new Date(item.created_at).toLocaleDateString('es-CO')}</TableCell>
+                  <TableCell>{new Date(item.created_at).toLocaleDateString('es-CO', { timeZone: 'America/Bogota' })}</TableCell>
                   <TableCell>{TIPO_LABELS[item.tipo_movimiento]}</TableCell>
                   <TableCell className="font-medium">
                     <span className="font-mono text-sm">{item.codigo_producto}</span>

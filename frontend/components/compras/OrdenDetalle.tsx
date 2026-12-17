@@ -33,7 +33,7 @@ function formatearFecha(valor: string | null | undefined): string {
   if (!valor) return '—'
   const d = new Date(valor.length === 10 ? `${valor}T12:00:00` : valor)
   if (Number.isNaN(d.getTime())) return '—'
-  return d.toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric' })
+  return d.toLocaleDateString('es-CO', { timeZone: 'America/Bogota', day: 'numeric', month: 'short', year: 'numeric' })
 }
 
 interface OrdenDetalleProps {

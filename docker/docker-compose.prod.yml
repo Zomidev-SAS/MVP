@@ -16,6 +16,8 @@ services:
     restart: unless-stopped
     environment:
       NODE_ENV: production
+      # Hora de Colombia en el servidor (por defecto el contenedor corre en UTC).
+      TZ: America/Bogota
       NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL}
       NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY}
       NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-https://carrera.zomidev.com}

@@ -1,6 +1,6 @@
 'use client'
 
-const formatoHora = new Intl.DateTimeFormat('es-CO', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+const formatoHora = new Intl.DateTimeFormat('es-CO', { timeZone: 'America/Bogota', hour: '2-digit', minute: '2-digit', second: '2-digit' })
 
 export function LiveIndicator({ conectado, ultimaActualizacion }: { conectado: boolean; ultimaActualizacion: Date | null }) {
   return (

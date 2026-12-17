@@ -37,7 +37,7 @@ function formatTamano(bytes: number): string {
 
 function formatFecha(iso: string | null): string {
   if (!iso) return '—'
-  return new Intl.DateTimeFormat('es-CO', { dateStyle: 'medium', timeStyle: 'short' }).format(
+  return new Intl.DateTimeFormat('es-CO', { timeZone: 'America/Bogota', dateStyle: 'medium', timeStyle: 'short' }).format(
     new Date(iso)
   )
 }

@@ -217,7 +217,7 @@ export function InventoryTable({ puedeVerCostos }: { puedeVerCostos: boolean }) 
                   )}
                   <TableCell>
                     {item.ultimo_movimiento
-                      ? new Date(item.ultimo_movimiento).toLocaleDateString('es-CO')
+                      ? new Date(item.ultimo_movimiento).toLocaleDateString('es-CO', { timeZone: 'America/Bogota' })
                       : '—'}
                   </TableCell>
                   <TableCell>
