@@ -6,10 +6,14 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { SiigoCatalogoDiferencias } from '@/components/compras/SiigoCatalogoDiferencias'
 import { ROUTE_PERMISSIONS } from '@/lib/permissions/roles'
 import { getCurrentProfile } from '@/lib/supabase/get-current-profile'
+import type { FiltroCompras } from '@/components/compras/ResumenCompras'
 import { fetchSiigoCatalogoEstado } from '@/lib/supabase/siigo-catalogo-actions'
 
+/** Filtros que se pueden abrir con un enlace, p. ej. /compras?filtro=porfirmar. */
+const FILTROS_URL: FiltroCompras[] = ['proceso', 'vencidas', 'porfirmar', 'parciales', 'finalizadas', 'canceladas']
+
 interface ComprasPageProps {
-  searchParams: Promise<{ producto?: string; nombre?: string; vista?: string }>
+  searchParams: Promise<{ producto?: string; nombre?: string; vista?: string; filtro?: string }>
 }
 
 export default function ComprasPage({ searchParams }: ComprasPageProps) {
@@ -58,6 +62,7 @@ async function ComprasContent({ searchParams }: ComprasPageProps) {
         </TabsList>
         <TabsContent value="ordenes" className="space-y-4">
           <ComprasTable
+            filtroInicial={FILTROS_URL.includes(params.filtro as FiltroCompras) ? (params.filtro as FiltroCompras) : 'todas'}
             productoInicial={productoInicial}
             puedeGestionarSiigo={puedeGestionarSiigo}
             puedeFirmar={puedeFirmar}
