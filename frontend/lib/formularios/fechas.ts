@@ -20,6 +20,12 @@ export function parsearFecha(valor: unknown): Date | null {
     return new Date(Number(y), Number(m) - 1, Number(d), 12, 0, 0)
   }
 
+  // Timestamps ISO con hora (p. ej. timestamptz de Postgres: 2026-10-17T12:26:07.479+00:00).
+  if (/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(texto)) {
+    const iso = new Date(texto)
+    return Number.isNaN(iso.getTime()) ? null : iso
+  }
+
   const dmy = texto.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/)
   if (dmy) {
     const [, d, m, y] = dmy
@@ -71,15 +77,19 @@ export function formatearFechaConHora(valor: unknown): string | null {
   const fecha = parsearFecha(valor)
   if (!fecha) return null
 
-  return fecha.toLocaleString('es-CO', {
-    timeZone: ZONA_BOGOTA,
-    weekday: 'short',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
+  // El espacio antes de "a. m."/"p. m." difiere entre el ICU de Node (SSR)
+  // y el de Chrome (hidratación) — se normaliza para que no haya mismatch.
+  return fecha
+    .toLocaleString('es-CO', {
+      timeZone: ZONA_BOGOTA,
+      weekday: 'short',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    })
+    .replace(/\s/g, ' ')
 }
 
 export function clasificarCampoFecha(clave: string, valor: unknown): 'fecha' | 'fecha_hora' | 'texto' {

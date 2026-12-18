@@ -1,4 +1,5 @@
 import { createServerClient } from '@supabase/ssr'
+import { isAuthRetryableFetchError } from '@supabase/supabase-js'
 import { NextResponse, type NextRequest } from 'next/server'
 import { isDevBypassActive } from '@/lib/dev/preview-bypass'
 import { getRouteKeyForPath, ROUTE_PERMISSIONS } from '@/lib/permissions/roles'
@@ -33,13 +34,36 @@ export async function middleware(request: NextRequest) {
   )
 
   let user = null
+  // Falla de red o del servicio al comprobar la sesión (no es que no haya sesión).
+  let errorTransitorio = false
   try {
     const {
       data: { user: fetchedUser },
+      error: authError,
     } = await supabase.auth.getUser()
     user = fetchedUser
+    if (authError && (isAuthRetryableFetchError(authError) || (authError.status ?? 0) >= 500)) errorTransitorio = true
   } catch {
     user = null
+    errorTransitorio = true
+  }
+
+  // Ingreso / salida de vehículos se llena desde el celular, a veces con mala señal:
+  // ahí NO se manda a /login (se perdería lo que está en pantalla).
+  // - Guardar sin sesión responde 401 en vez de redirigir; la página pide la
+  //   contraseña en una ventana y reintenta. (No se deja pasar la acción: Next
+  //   acepta cualquier acción del panel en cualquier ruta.)
+  // - Si comprobar la sesión falla por la red, la página sigue; el layout y la
+  //   página validan la sesión y el rol por su cuenta.
+  const pathname = request.nextUrl.pathname
+  const esVehiculos = pathname === '/vehiculos' || pathname.startsWith('/api/vehiculos/')
+  const esAccion = request.method === 'POST' && (request.headers.has('next-action') || pathname.startsWith('/api/'))
+  const tieneCookieSesion = request.cookies.getAll().some((c) => c.name.startsWith('sb-') && c.name.includes('auth-token'))
+  if (!user && esVehiculos) {
+    if (esAccion) {
+      return NextResponse.json({ ok: false, error: 'Sesión expirada. Vuelve a iniciar sesión.' }, { status: 401 })
+    }
+    if (errorTransitorio && tieneCookieSesion) return supabaseResponse
   }
 
   const isLoginPage = request.nextUrl.pathname === '/login'
@@ -48,8 +72,10 @@ export async function middleware(request: NextRequest) {
   const isAuthCallback = request.nextUrl.pathname.startsWith('/auth/callback')
   const isPublicAuthPage =
     isLoginPage || isEstablecerPasswordPage || isRecuperarPasswordPage || isAuthCallback
+  const isPlantaKiosk =
+    request.nextUrl.pathname === '/planta' || request.nextUrl.pathname.startsWith('/planta/')
 
-  if (!user && !isPublicAuthPage) {
+  if (!user && !isPublicAuthPage && !isPlantaKiosk) {
     const url = request.nextUrl.clone()
     url.pathname = '/login'
     return NextResponse.redirect(url)
@@ -81,6 +107,9 @@ export async function middleware(request: NextRequest) {
           .eq('id', user.id)
           .single<{ rol: Role; activo: boolean }>()
 
+        // Error de red al leer el perfil en vehículos: la página valida el rol por su cuenta.
+        if (error && esVehiculos && error.code !== 'PGRST116') return supabaseResponse
+
         const permitido =
           !error && !!profile && profile.activo && ROUTE_PERMISSIONS[routeKey].includes(profile.rol)
 
@@ -96,6 +125,7 @@ export async function middleware(request: NextRequest) {
           return NextResponse.redirect(url)
         }
       } catch {
+        if (esVehiculos) return supabaseResponse
         const url = request.nextUrl.clone()
         url.pathname = '/login'
         url.searchParams.set('error', 'servicio-no-disponible')

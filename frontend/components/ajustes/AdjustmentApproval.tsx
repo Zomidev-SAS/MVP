@@ -93,7 +93,7 @@ export function AdjustmentApproval() {
                 <TableCell>{item.bodega}</TableCell>
                 <TableCell className="text-right">{formatNumber(item.cantidad)}</TableCell>
                 <TableCell>{item.motivo}</TableCell>
-                <TableCell>{new Date(item.created_at).toLocaleDateString('es-CO')}</TableCell>
+                <TableCell>{new Date(item.created_at).toLocaleDateString('es-CO', { timeZone: 'America/Bogota' })}</TableCell>
                 <TableCell className="space-x-2 text-right">
                   <Button
                     type="button"

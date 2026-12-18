@@ -74,7 +74,7 @@ export function NotesPanel() {
               <div className="min-w-0">
                 <p className="text-sm">{nota.contenido}</p>
                 <p className="text-xs text-muted-foreground">
-                  {new Date(nota.created_at).toLocaleDateString('es-CO')}
+                  {new Date(nota.created_at).toLocaleDateString('es-CO', { timeZone: 'America/Bogota' })}
                 </p>
               </div>
               <button

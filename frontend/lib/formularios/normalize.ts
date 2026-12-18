@@ -2,13 +2,15 @@ import { coincideBusquedaFormulario, coincideFiltroLista } from '@/lib/formulari
 import { extraerDbColumns } from '@/lib/formularios/db-columns'
 import { aplanarFilaFormulario } from '@/lib/formularios/flatten'
 import { ordenarFormulariosRecientes } from '@/lib/formularios/orden'
+import { coincideUbicacionFiltro } from '@/lib/formularios/ubicacion-parqueadero'
 import type { FormularioListado, FormulariosFiltros } from '@/lib/types/formularios'
 import { extraerFechaIngreso, extraerFechaSalida } from '@/lib/types/formularios'
 
 export const TIPO_DB_MATCH: Record<Exclude<FormulariosFiltros['tipo'], 'todos'>, string[]> = {
   entrada: ['entrada', 'entradas', 'ingreso', 'in'],
   salida: ['salida', 'salidas', 'salida_vin', 'egreso', 'out'],
-  parqueadero: ['parqueadero', 'parking'],
+  // En la base, los formularios de parqueadero se guardan con tipoFormulario = 'ubicacion'.
+  parqueadero: ['parqueadero', 'parking', 'ubicacion', 'ubicación'],
 }
 
 export function normalizarFormulario(row: Record<string, unknown>): FormularioListado {
@@ -28,9 +30,24 @@ export function normalizarFormulario(row: Record<string, unknown>): FormularioLi
   return { id, tipo, data, rawData, dbColumns, created_at }
 }
 
+/** La app numera los formularios de prueba desde aquí (TEST_FORM_NUMBER_MIN en vehiculosapp). */
+const NUMERO_MINIMO_PRUEBA = 900001
+
+/** Formularios de QA de la app (esPrueba o numeración de prueba): no se muestran en el panel. */
+export function esFormularioDePrueba(fila: FormularioListado): boolean {
+  const marcado = fila.rawData.esPrueba
+  if (marcado === true || marcado === 'true') return true
+  const numero = Number(
+    fila.rawData.numeroFormulario ?? fila.dbColumns.numero_formulario ?? fila.dbColumns.numeroformulario
+  )
+  return Number.isFinite(numero) && numero >= NUMERO_MINIMO_PRUEBA
+}
+
 export function normalizarFormularios(data: unknown): FormularioListado[] {
   if (!Array.isArray(data)) return []
-  return data.map((row) => normalizarFormulario(row as Record<string, unknown>))
+  return data
+    .map((row) => normalizarFormulario(row as Record<string, unknown>))
+    .filter((fila) => !esFormularioDePrueba(fila))
 }
 
 export function filtrarYOrdenarFormularios(
@@ -42,6 +59,7 @@ export function filtrarYOrdenarFormularios(
       .filter((fila) => coincideTipoFiltro(fila, filtros.tipo))
       .filter((fila) => coincideBusquedaFormulario(fila, filtros.busqueda))
       .filter((fila) => coincideFiltroLista(fila, filtros.filtros))
+      .filter((fila) => coincideUbicacionFiltro(fila, filtros.ubicacion))
   )
 }
 
