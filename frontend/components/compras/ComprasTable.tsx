@@ -138,6 +138,7 @@ const BORDE_ESTADO: Record<EstadoOrdenCompra, string> = {
 const CHIPS: { id: FiltroCompras; etiqueta: string }[] = [
   { id: 'todas', etiqueta: 'Todas' },
   { id: 'proceso', etiqueta: 'En proceso' },
+  { id: 'porfirmar', etiqueta: 'Por firmar' },
   { id: 'finalizadas', etiqueta: 'Finalizadas' },
   { id: 'canceladas', etiqueta: 'Canceladas' },
 ]
@@ -149,9 +150,12 @@ interface ComprasTableProps {
   puedeFirmar: boolean
   /** Muestra el enlace al desempeño del proveedor en el detalle de cada orden. */
   puedeVerProveedores?: boolean
+  /** Filtro con el que abre la lista (?filtro=porfirmar en la dirección). */
+  filtroInicial?: FiltroCompras
 }
 
 export function ComprasTable({
+  filtroInicial = 'todas',
   productoInicial,
   puedeGestionarSiigo,
   puedeFirmar,
@@ -160,7 +164,8 @@ export function ComprasTable({
   const [ordenes, setOrdenes] = useState<OrdenCompra[]>([])
   const [loading, setLoading] = useState(true)
   const [busqueda, setBusqueda] = useState('')
-  const [filtro, setFiltro] = useState<FiltroCompras>('todas')
+  const [filtro, setFiltro] = useState<FiltroCompras>(filtroInicial)
+  const listaRef = useRef<HTMLDivElement>(null)
   const [filtroSiigo, setFiltroSiigo] = useState<'todos' | EstadoSyncSiigo>('todos')
   const [dialogAbierto, setDialogAbierto] = useState(Boolean(productoInicial))
   const [ordenEditar, setOrdenEditar] = useState<OrdenCompra | null>(null)
@@ -586,7 +591,19 @@ export function ComprasTable({
           </div>
       )}
       {!loading && ordenes.length > 0 && (
-        <ResumenCompras ordenes={ordenes} filtro={filtro} onFiltro={setFiltro} />
+        <ResumenCompras
+          ordenes={ordenes}
+          filtro={filtro}
+          onFiltro={(f) => {
+            setFiltro(f)
+            // Al tocar un cuadro se baja a la lista ya filtrada.
+            if (f !== 'todas') {
+              requestAnimationFrame(() =>
+                listaRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+              )
+            }
+          }}
+        />
       )}
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -641,7 +658,7 @@ export function ComprasTable({
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filtrar por estado">
+      <div ref={listaRef} className="flex scroll-mt-4 flex-wrap gap-1.5" role="group" aria-label="Filtrar por estado">
         {CHIPS.map((c) => (
           <button
             key={c.id}
