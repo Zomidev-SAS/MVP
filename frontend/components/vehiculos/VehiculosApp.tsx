@@ -15,6 +15,7 @@ import {
 import { FormularioInspeccion, type Guardado } from '@/components/vehiculos/FormularioInspeccion'
 import { Parqueadero } from '@/components/vehiculos/Parqueadero'
 import { MisRegistros } from '@/components/vehiculos/MisRegistros'
+import { SesionVehiculos } from '@/components/vehiculos/SesionVehiculos'
 
 type Pestana = 'ingreso' | 'ubicacion' | 'salida' | 'mis'
 
@@ -36,6 +37,14 @@ type Envio = {
 }
 
 export function VehiculosApp({ ctx }: { ctx: ContextoVehiculos }) {
+  return (
+    <SesionVehiculos email={ctx.email} userId={ctx.userId} vistaPrevia={ctx.vistaPrevia}>
+      <VehiculosContenido ctx={ctx} />
+    </SesionVehiculos>
+  )
+}
+
+function VehiculosContenido({ ctx }: { ctx: ContextoVehiculos }) {
   const [pestana, setPestana] = useState<Pestana>('ingreso')
   const [ingresos, setIngresos] = useState<IngresoAbierto[]>([])
   const [cargandoIngresos, setCargandoIngresos] = useState(true)

@@ -51,7 +51,7 @@ import type { EstadoSyncSiigo } from '@/lib/types/siigo'
 function formatearVencimiento(fecha: string | null): string {
   if (!fecha) return '—'
   const d = new Date(fecha + 'T12:00:00')
-  return d.toLocaleDateString('es-CO', { day: 'numeric', month: 'short' })
+  return d.toLocaleDateString('es-CO', { timeZone: 'America/Bogota', day: 'numeric', month: 'short' })
 }
 
 const ZONA_COLOMBIA = 'America/Bogota'

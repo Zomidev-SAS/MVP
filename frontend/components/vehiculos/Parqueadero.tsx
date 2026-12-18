@@ -21,6 +21,7 @@ import {
 } from '@/lib/supabase/vehiculos-actions'
 import { Campo, CLASE_CAMPO, Seccion } from '@/components/vehiculos/piezas'
 import { EscanerVin } from '@/components/vehiculos/EscanerVin'
+import { esErrorDeSesion, useSesionVehiculos } from '@/components/vehiculos/SesionVehiculos'
 
 const firmasVacias = (): FormularioVehiculo['firmas'] => ({
   entrega: { empresa: '', nombre: '', cedula: '', firma: '' },
@@ -50,6 +51,7 @@ export function Parqueadero({
   const [seleccionId, setSeleccionId] = useState<string | null>(null)
   const [bodega, setBodega] = useState<UbicacionParqueadero | null>(null)
   const [detalle, setDetalle] = useState('')
+  const { asegurarSesion, pedirInicio, haySesion } = useSesionVehiculos()
   const [guardando, setGuardando] = useState(false)
   // Mismo id en los reintentos del mismo registro: si el primer intento sí llegó, no se duplica.
   const idPendiente = useRef<{ clave: string; id: string } | null>(null)
@@ -82,12 +84,14 @@ export function Parqueadero({
     return ingresos.filter((i) => i.chasis.toLowerCase().includes(q) || String(i.numero).includes(q)).slice(0, 25)
   }, [query, ingresos, seleccionado])
 
-  const guardar = async () => {
-    if (!seleccionado) return toast.error('Busca y selecciona primero un VIN de ingreso.')
-    if (!bodega) return toast.error('Selecciona en qué ubicación está el vehículo.')
+  const guardar = async (reintento = 0): Promise<void> => {
+    if (!seleccionado) return void toast.error('Busca y selecciona primero un VIN de ingreso.')
+    if (!bodega) return void toast.error('Selecciona en qué ubicación está el vehículo.')
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      return toast.error('Sin conexión a internet. Intenta cuando tengas señal.')
+      return void toast.error('Sin conexión a internet. Intenta cuando tengas señal.')
     }
+    if (!(await asegurarSesion())) return void toast.error('Para guardar, vuelve a entrar con tu contraseña.')
+    let reintentar = false
     setGuardando(true)
     try {
       const r = await obtenerIngreso(seleccionado.id)
@@ -122,11 +126,20 @@ export function Parqueadero({
       toast.success(`Ubicación guardada: ${ubicacion}`)
       onGuardado({ id: g.id, numero: g.numero, ubicacion, ingresoId: seleccionado.id, bodega, detalle: detalleLimpio })
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'No fue posible guardar la ubicación. Intenta de nuevo.')
+      const msg = e instanceof Error ? e.message : 'No fue posible guardar la ubicación. Intenta de nuevo.'
+      // Sesión vencida a mitad del guardado: contraseña aquí mismo y se reintenta (mismo id, sin duplicar).
+      const enLinea = typeof navigator === 'undefined' || navigator.onLine !== false
+      if (reintento === 0 && (esErrorDeSesion(msg) || (enLinea && !(await haySesion())))) reintentar = await pedirInicio()
+      if (!reintentar) toast.error(msg)
     } finally {
       setGuardando(false)
     }
+    if (reintentar) setTimeout(() => void guardarRef.current(1), 0)
   }
+  const guardarRef = useRef(guardar)
+  useEffect(() => {
+    guardarRef.current = guardar
+  })
 
   return (
     <div className="space-y-4">
